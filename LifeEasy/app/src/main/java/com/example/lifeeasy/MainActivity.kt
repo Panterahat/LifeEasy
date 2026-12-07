@@ -24,6 +24,7 @@ import android.content.ContentValues
 import android.content.pm.ActivityInfo
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
 import android.view.View
@@ -48,9 +49,21 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.lifeeasy.widgets.WidgetDataStore
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+data class SharedFileMeta(
+    val id: String,
+    val name: String,
+    val mime: String,
+    val size: Long,
+    val path: String
+)
 
 class MainActivity : AppCompatActivity() {
 
@@ -63,6 +76,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var connectivityManager: ConnectivityManager
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     var pendingSharedText: String? = null
+    val pendingSharedFiles = mutableListOf<SharedFileMeta>()
+    val allCachedSharedFiles = ConcurrentHashMap<String, SharedFileMeta>()
     private var speechRecognizer: SpeechRecognizer? = null
 
     private val requestNotificationPermissionLauncher = registerForActivityResult(
@@ -581,6 +596,73 @@ class MainActivity : AppCompatActivity() {
         fun stopSpeechToText() {
             activity.stopSpeechToText()
         }
+
+        @JavascriptInterface
+        fun getPendingSharedFiles(): String {
+            val metaArr = JSONArray()
+            synchronized(activity.pendingSharedFiles) {
+                for (m in activity.pendingSharedFiles) {
+                    metaArr.put(JSONObject().apply {
+                        put("id", m.id)
+                        put("name", m.name)
+                        put("mime", m.mime)
+                        put("size", m.size)
+                    })
+                }
+                activity.pendingSharedFiles.clear()
+            }
+            return metaArr.toString()
+        }
+
+        @JavascriptInterface
+        fun readSharedFileChunk(id: String, offset: Long, length: Int): String {
+            return try {
+                val meta = activity.allCachedSharedFiles[id] ?: return ""
+                val file = File(meta.path)
+                if (!file.exists()) return ""
+                RandomAccessFile(file, "r").use { raf ->
+                    raf.seek(offset)
+                    val buffer = ByteArray(length)
+                    val bytesRead = raf.read(buffer)
+                    if (bytesRead <= 0) "" else Base64.encodeToString(buffer, 0, bytesRead, Base64.NO_WRAP)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun clearSharedFiles() {
+            synchronized(activity.pendingSharedFiles) {
+                activity.pendingSharedFiles.clear()
+            }
+            for ((_, meta) in activity.allCachedSharedFiles) {
+                try { File(meta.path).delete() } catch (_: Exception) {}
+            }
+            activity.allCachedSharedFiles.clear()
+        }
+
+        @JavascriptInterface
+        fun keepScreenOn(keep: Boolean) {
+            activity.runOnUiThread {
+                if (keep) {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun appReady() {
+            activity.checkAndSyncPendingWidgetActions()
+        }
+
+        @JavascriptInterface
+        fun getPendingWidgetActions(): String {
+            return WidgetDataStore.peekPendingActions(activity).toString()
+        }
     }
 
     private fun evaluateJs(js: String) {
@@ -687,7 +769,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun checkAndSyncPendingWidgetActions() {
-        val pendingObj = WidgetDataStore.popPendingActions(this)
+        val pendingObj = WidgetDataStore.peekPendingActions(this)
         val hasPendingTasks = (pendingObj.optJSONArray("tasks")?.length() ?: 0) > 0
         val hasPendingCounters = (pendingObj.optJSONArray("counters")?.length() ?: 0) > 0
 
@@ -715,9 +797,29 @@ class MainActivity : AppCompatActivity() {
         handleTargetScreenIntent(intent)
     }
 
+    private fun purgeOldSharedCache() {
+        try {
+            val dir = File(cacheDir, "shared")
+            if (dir.exists()) {
+                val now = System.currentTimeMillis()
+                dir.listFiles()?.forEach { file ->
+                    if (now - file.lastModified() > 24 * 3600 * 1000L) {
+                        file.delete()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     private fun handleSharedIntent(intent: Intent?) {
         if (intent == null) return
-        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+        purgeOldSharedCache()
+        val action = intent.action ?: return
+        val type = intent.type ?: ""
+
+        if (action == Intent.ACTION_SEND && type.startsWith("text/") && !intent.hasExtra(Intent.EXTRA_STREAM)) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)
             if (!sharedText.isNullOrBlank()) {
                 pendingSharedText = sharedText
@@ -728,6 +830,88 @@ class MainActivity : AppCompatActivity() {
                         null
                     )
                 }, 500)
+            }
+            return
+        }
+
+        val uris = mutableListOf<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (uri != null) uris.add(uri)
+        } else if (action == Intent.ACTION_SEND_MULTIPLE) {
+            val uriList: ArrayList<Uri>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            }
+            if (uriList != null) uris.addAll(uriList)
+        }
+
+        if (uris.isNotEmpty()) {
+            intent.action = null
+            intent.removeExtra(Intent.EXTRA_STREAM)
+
+            Executors.newSingleThreadExecutor().execute {
+                val cacheDirShared = File(cacheDir, "shared")
+                if (!cacheDirShared.exists()) cacheDirShared.mkdirs()
+
+                val newMetaList = mutableListOf<SharedFileMeta>()
+                for (uri in uris) {
+                    try {
+                        var name = "shared_file_${System.currentTimeMillis()}"
+                        var size = 0L
+                        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (cursor.moveToFirst()) {
+                                if (nameIdx != -1) name = cursor.getString(nameIdx) ?: name
+                                if (sizeIdx != -1) size = cursor.getLong(sizeIdx)
+                            }
+                        }
+                        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+                        val safeId = "file_${System.currentTimeMillis()}_${(1000..9999).random()}"
+                        val destFile = File(cacheDirShared, "${safeId}_${name.replace("[^a-zA-Z0-9._-]".toRegex(), "_")}")
+
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(destFile).use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                        if (size <= 0) size = destFile.length()
+                        val meta = SharedFileMeta(safeId, name, mime, size, destFile.absolutePath)
+                        newMetaList.add(meta)
+                        allCachedSharedFiles[safeId] = meta
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+
+                if (newMetaList.isNotEmpty()) {
+                    synchronized(pendingSharedFiles) {
+                        pendingSharedFiles.addAll(newMetaList)
+                    }
+                    val metaArr = JSONArray()
+                    for (m in newMetaList) {
+                        metaArr.put(JSONObject().apply {
+                            put("id", m.id)
+                            put("name", m.name)
+                            put("mime", m.mime)
+                            put("size", m.size)
+                        })
+                    }
+                    val jsonStr = JSONObject.quote(metaArr.toString())
+                    runOnUiThread {
+                        webView.postDelayed({
+                            evaluateJs("typeof handleSharedFiles === 'function' && handleSharedFiles($jsonStr)")
+                        }, 500)
+                    }
+                }
             }
         }
     }

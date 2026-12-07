@@ -4,10 +4,10 @@
 const STATE = {
     navLayoutMode: 'bottom',
     tasks: [], plans: [], counters: [], money: [], alarms: [], roadmaps: [], steps: [], attendance: [], academic: [],
-    attendanceRoutines: [], attendanceLogs: [], accounts: [], expenses: [], notes: [], sleepLogs: [], syncQueue: [], customTags: [], tabs: [],
-    vaultFolders: [], vaultFiles: [], links: [], dailyReminders: [],
+    attendanceRoutines: [], attendanceLogs: [], accounts: [], expenses: [], notes: [], sleepLogs: [], syncQueue: [], customTags: [], guitarSongs: [],
+    vaultFolders: [], vaultFiles: [], links: [], dailyReminders: [], linkCategories: [],
 
-    navPreferences: ['dash', 'planner', 'tasks', 'counter', 'money', 'alarms', 'roadmap', 'attendance', 'academic', 'links', 'vault', 'expenses', 'notes', 'sleep', 'tabs', 'settings'],
+    navPreferences: ['dash', 'planner', 'tasks', 'counter', 'money', 'alarms', 'roadmap', 'attendance', 'academic', 'guitar', 'links', 'vault', 'expenses', 'notes', 'sleep', 'settings'],
     hiddenNavModules: [],
 
     // UPDATED: Now includes the top 4 stats as removable mini widgets
@@ -51,8 +51,8 @@ const NAV_MODULES = {
     alarms: { icon: '⏰', label: 'Alarms' },
     roadmap: { icon: '🗺️', label: 'Roadmap' },
     attendance: { icon: '📊', label: 'Attend' },
-    academic: { icon: '🎓', label: 'School' },
-    habits: { icon: '🔥', label: 'Habits' },
+    academic: { icon: '🎓', label: 'Academic' },
+    guitar: { icon: '🎸', label: 'Guitar' },
     links: { icon: '🔗', label: 'Links' },
     vault: { icon: '🔒', label: 'Vault' },
     expenses: { icon: '💸', label: 'Expenses' },
@@ -103,12 +103,20 @@ function handlePendingWidgetActions(rawJsonStr) {
         let modified = false;
 
         if (Array.isArray(data.tasks)) {
-            data.tasks.forEach(taskId => {
+            data.tasks.forEach(action => {
+                const taskId = typeof action === 'object' ? action.id : action;
                 const t = (STATE.tasks || []).find(x => x.id == taskId);
                 if (t) {
-                    t.completed = !t.completed;
+                    t.completed = typeof action === 'object' && action.completed !== undefined ? action.completed : !t.completed;
                     modified = true;
-                    if (typeof ofetch === 'function') ofetch('update_task.php', { id: t.id, completed: t.completed });
+                    // Put into syncQueue so load() re-applies if load() finishes after fetch
+                    STATE.syncQueue = STATE.syncQueue || [];
+                    const existingSync = STATE.syncQueue.find(i => i.endpoint === 'update_task.php' && i.payload?.id == t.id);
+                    if (existingSync) {
+                        existingSync.payload.completed = t.completed;
+                    } else {
+                        STATE.syncQueue.push({ endpoint: 'update_task.php', payload: { id: t.id, completed: t.completed } });
+                    }
                 }
             });
         }
@@ -120,7 +128,14 @@ function handlePendingWidgetActions(rawJsonStr) {
                     c.value += (adj.delta || 0);
                     c.lastUpdated = new Date().toISOString();
                     modified = true;
-                    if (typeof ofetch === 'function') ofetch('update_counter.php', { id: c.id, value: c.value, lastUpdated: c.lastUpdated });
+                    STATE.syncQueue = STATE.syncQueue || [];
+                    const existingSync = STATE.syncQueue.find(i => i.endpoint === 'update_counter.php' && i.payload?.id == c.id);
+                    if (existingSync) {
+                        existingSync.payload.value = c.value;
+                        existingSync.payload.lastUpdated = c.lastUpdated;
+                    } else {
+                        STATE.syncQueue.push({ endpoint: 'update_counter.php', payload: { id: c.id, value: c.value, lastUpdated: c.lastUpdated } });
+                    }
                 }
             });
         }
@@ -128,6 +143,7 @@ function handlePendingWidgetActions(rawJsonStr) {
         if (modified) {
             save();
             renderAll();
+            processSyncQueue();
         }
         if (window.AndroidInterface && typeof window.AndroidInterface.ackWidgetActions === 'function') {
             window.AndroidInterface.ackWidgetActions();
@@ -156,12 +172,16 @@ function save() {
 }
 
 let noteCancelled = false;
+let guitarSaving = false;
 
 function closeModal(id) {
     const m = document.getElementById(id);
     if (m && m.classList.contains('open')) {
         if (id === 'noteModal' && !noteCancelled) {
             autoSaveNoteOnClose(false);
+        }
+        if (id === 'guitarModal' && !guitarSaving) {
+            if (typeof autoSaveGuitarSongOnClose === 'function') autoSaveGuitarSongOnClose();
         }
         m.classList.remove('open');
     }
@@ -330,6 +350,25 @@ async function executeSupabaseOperation(endpoint, payload) {
                 if (payload.desc !== undefined) d.desc = payload.desc;
                 if (payload.reminder !== undefined) d.reminder = payload.reminder;
                 if (payload.customReminderTime !== undefined) d.custom_reminder_time = payload.customReminderTime;
+                if (payload.prepared !== undefined) d.prepared = !!payload.prepared;
+                data = d;
+            }
+            break;
+        }
+        case 'add_guitar.php': case 'update_guitar.php': case 'delete_guitar.php': {
+            table = 'guitar_songs';
+            if (endpoint === 'add_guitar.php' || endpoint === 'update_guitar.php') {
+                const d = {};
+                if (payload.title !== undefined) d.title = payload.title;
+                if (payload.artist !== undefined) d.artist = payload.artist;
+                if (payload.songKey !== undefined) d.song_key = payload.songKey;
+                if (payload.capo !== undefined) d.capo = payload.capo;
+                if (payload.tempo !== undefined) d.tempo = payload.tempo;
+                if (payload.tuning !== undefined) d.tuning = payload.tuning;
+                if (payload.content !== undefined) d.content = payload.content;
+                if (payload.tags !== undefined) d.tags = payload.tags;
+                if (payload.favorite !== undefined) d.favorite = payload.favorite;
+                d.updated_at = payload.updatedAt || new Date().toISOString();
                 data = d;
             }
             break;
@@ -361,13 +400,14 @@ async function executeSupabaseOperation(endpoint, payload) {
         case 'delete_note.php': table = 'notes'; break;
         case 'add_sleep.php': table = 'sleep_logs'; data = { date: payload.date, bedtime: payload.bedtime, wake_time: payload.wake, duration_mins: payload.durationMins }; break;
         case 'delete_sleep.php': table = 'sleep_logs'; break;
-        case 'add_link.php': table = 'links'; data = { title: payload.title || '', url: payload.url || '', thumbnail: payload.thumbnail || '', note: payload.note || '' }; break;
+        case 'add_link.php': table = 'links'; data = { title: payload.title || '', url: payload.url || '', thumbnail: payload.thumbnail || '', note: payload.note || '', category: payload.category || '' }; break;
         case 'update_link.php': {
             table = 'links'; const d = {};
             if (payload.title !== undefined) d.title = payload.title;
             if (payload.url !== undefined) d.url = payload.url;
             if (payload.thumbnail !== undefined) d.thumbnail = payload.thumbnail;
             if (payload.note !== undefined) d.note = payload.note;
+            if (payload.category !== undefined) d.category = payload.category;
             data = d;
             break;
         }
@@ -436,7 +476,7 @@ async function processSyncQueue() {
                         idMap[tempId] = d.id;
                         const _pfx = { 'add_task.php': 'task', 'add_plan.php': 'plan', 'add_money.php': 'money', 'add_academic.php': 'acad', 'add_alarm.php': 'alarm', 'add_att_routine.php': 'att' }[item.endpoint];
                         if (_pfx) pendingRemaps.push([_pfx, tempId, d.id]);
-                        for (const key of ['tasks', 'plans', 'counters', 'money', 'alarms', 'roadmaps', 'steps', 'attendanceRoutines', 'attendanceLogs', 'academic', 'accounts', 'expenses', 'notes', 'sleepLogs']) {
+                        for (const key of ['tasks', 'plans', 'counters', 'money', 'alarms', 'roadmaps', 'steps', 'attendanceRoutines', 'attendanceLogs', 'academic', 'accounts', 'expenses', 'notes', 'sleepLogs', 'links', 'guitarSongs']) {
                             const arr = STATE[key];
                             if (Array.isArray(arr)) {
                                 const rec = arr.find(x => x.id === tempId);
@@ -582,7 +622,7 @@ async function load() {
             });
         }
 
-        const [rTasks, rCounters, rPlans, rMoney, rAlarms, rRoadmaps, rSteps, rAcademic, rAccounts, rExpenses, rNotes, rSleep, rAttRoutines, rAttLogs, rLinks, rCover, rDaily] = await Promise.all([
+        const [rTasks, rCounters, rPlans, rMoney, rAlarms, rRoadmaps, rSteps, rAcademic, rAccounts, rExpenses, rNotes, rSleep, rAttRoutines, rAttLogs, rLinks, rCover, rDaily, rGuitar] = await Promise.all([
             supabaseClient.from('tasks').select('*'),
             supabaseClient.from('counters').select('*'),
             supabaseClient.from('plans').select('*'),
@@ -599,7 +639,8 @@ async function load() {
             supabaseClient.from('attendance_logs').select('*'),
             supabaseClient.from('links').select('*'),
             supabaseClient.from('cover_templates').select('*'),
-            supabaseClient.from('daily_reminders').select('*')
+            supabaseClient.from('daily_reminders').select('*'),
+            supabaseClient.from('guitar_songs').select('*')
         ]);
 
         if (rTasks.error?.status === 401 || rCounters.error?.status === 401) { document.getElementById('authModal').style.display = 'flex'; return; }
@@ -625,7 +666,7 @@ async function load() {
         if (rAlarms.data) STATE.alarms = rAlarms.data.map(a => ({ ...a, id: Number(a.id) }));
         if (rRoadmaps.data) STATE.roadmaps = rRoadmaps.data.map(r => ({ ...r, id: Number(r.id) }));
         if (rSteps.data) STATE.steps = rSteps.data.map(s => ({ ...s, id: Number(s.id), roadmapId: Number(s.roadmap_id || s.roadmapId) }));
-        if (rAcademic.data) STATE.academic = rAcademic.data.map(a => ({ ...a, id: Number(a.id), customReminderTime: a.custom_reminder_time || a.customReminderTime || '' }));
+        if (rAcademic.data) STATE.academic = rAcademic.data.map(a => ({ ...a, id: Number(a.id), customReminderTime: a.custom_reminder_time || a.customReminderTime || '', prepared: !!a.prepared }));
         if (rAccounts.data) STATE.accounts = rAccounts.data.map(a => ({ ...a, id: Number(a.id) }));
         if (rExpenses.data) STATE.expenses = rExpenses.data.map(e => ({ ...e, id: Number(e.id), accountId: Number(e.account_id || e.accountId) }));
         if (rNotes.data) STATE.notes = rNotes.data.map(n => {
@@ -653,6 +694,28 @@ async function load() {
         if (rCover && rCover.data) STATE.coverTemplates = rCover.data.map(c => ({ ...c, id: Number(c.id), bgData: c.bg_data || c.bgData }));
         if (rAttRoutines && rAttRoutines.data) STATE.attendanceRoutines = rAttRoutines.data.map(r => ({ ...r, id: Number(r.id), dayOfWeek: r.day_of_week !== undefined ? r.day_of_week : r.dayOfWeek, startTime: r.start_time || r.startTime || r.time, endTime: r.end_time || r.endTime || r.time }));
         if (rAttLogs && rAttLogs.data) STATE.attendanceLogs = rAttLogs.data.map(l => ({ ...l, id: Number(l.id), routineId: Number(l.routine_id || l.routineId) }));
+        if (rGuitar && rGuitar.data) STATE.guitarSongs = rGuitar.data.map(g => ({ ...g, id: Number(g.id), songKey: g.song_key || g.songKey || '', tags: typeof g.tags === 'string' ? JSON.parse(g.tags) : (g.tags || []), updatedAt: g.updated_at || g.updatedAt }));
+
+        // Re-apply any queued task/counter updates sitting in syncQueue over freshly loaded data
+        (STATE.syncQueue || []).forEach(item => {
+            if (item.endpoint === 'update_task.php' && item.payload?.id) {
+                const t = (STATE.tasks || []).find(x => x.id == item.payload.id);
+                if (t && item.payload.completed !== undefined) t.completed = item.payload.completed;
+            }
+            if (item.endpoint === 'update_counter.php' && item.payload?.id) {
+                const c = (STATE.counters || []).find(x => x.id == item.payload.id);
+                if (c && item.payload.value !== undefined) c.value = item.payload.value;
+            }
+        });
+
+        // Derive link categories and custom note tags dynamically
+        const linkCatSet = new Set(STATE.linkCategories || []);
+        (STATE.links || []).forEach(l => { if (l.category) linkCatSet.add(l.category); });
+        STATE.linkCategories = Array.from(linkCatSet);
+
+        const customTagSet = new Set(STATE.customTags || []);
+        (STATE.notes || []).forEach(n => { if (n.tags && Array.isArray(n.tags)) n.tags.forEach(t => customTagSet.add(t)); });
+        STATE.customTags = Array.from(customTagSet);
 
         // Daily reminders: DB is the source of truth. If the table does not exist yet (error), keep the local copy.
         if (rDaily && rDaily.data && !rDaily.error) {
@@ -724,12 +787,31 @@ function bootApp() {
         if (typeof setupAlarmTicks === 'function') setupAlarmTicks();
         if (typeof rescheduleAllReminders === 'function') rescheduleAllReminders();
         if (typeof initPullToRefresh === 'function') initPullToRefresh();
+        if (typeof initKeyboardEngine === 'function') initKeyboardEngine();
+
+        if (window.AndroidInterface && typeof window.AndroidInterface.getPendingWidgetActions === 'function') {
+            try {
+                const pendingActions = window.AndroidInterface.getPendingWidgetActions();
+                if (pendingActions) handlePendingWidgetActions(pendingActions);
+            } catch (e) {}
+        }
 
         if (window.AndroidInterface && typeof window.AndroidInterface.getPendingSharedText === 'function') {
             try {
                 const shared = window.AndroidInterface.getPendingSharedText();
                 if (shared) handleSharedLink(shared);
             } catch (e) {}
+        }
+
+        if (window.AndroidInterface && typeof window.AndroidInterface.getPendingSharedFiles === 'function') {
+            try {
+                const sharedFilesJson = window.AndroidInterface.getPendingSharedFiles();
+                if (sharedFilesJson && sharedFilesJson !== '[]') handleSharedFiles(sharedFilesJson);
+            } catch (e) {}
+        }
+
+        if (window.AndroidInterface && typeof window.AndroidInterface.appReady === 'function') {
+            try { window.AndroidInterface.appReady(); } catch (e) {}
         }
     }, 600);
 }
@@ -746,6 +828,7 @@ function renderAll() {
     renderTasks(); renderPlanner(); renderCounters(); renderMoney(); renderAlarms(); renderRoadmaps();
     renderAttendance(); renderAcademic(); renderDashboard(); renderVault(); renderNotes(); renderSleep();
     if (typeof renderLinks === 'function') renderLinks();
+    if (typeof renderGuitarList === 'function') renderGuitarList();
     if (typeof renderDailyReminders === 'function') renderDailyReminders();
     renderAttCalendar(); initColorPickers();
 }
@@ -4805,12 +4888,33 @@ function renderAttendance() { const el = document.getElementById('attendanceList
 // ============================================================
 // ACADEMIC
 // ============================================================
+let activeAcademicFilter = 'all';
+
+function setAcademicFilter(filter) {
+    activeAcademicFilter = filter;
+    renderAcademic();
+}
+
+function toggleAcademicPrepared(e, id) {
+    if (e) e.stopPropagation();
+    const a = STATE.academic.find(x => x.id === id);
+    if (!a) return;
+    a.prepared = !a.prepared;
+    save();
+    renderAcademic();
+    renderDashboard();
+    renderPlanner();
+    ofetch('update_academic.php', { id, prepared: a.prepared });
+    toast(a.prepared ? 'Marked as Prepared! ✅' : 'Marked as Not Prepared');
+}
+
 function saveAcademic() {
     const subject = document.getElementById('acadSubject').value.trim();
     if (!subject) return toast('Need a subject / course code!');
     const editId = document.getElementById('academicModal').dataset.editId;
     const reminder = document.getElementById('acadReminderOpt')?.value || 'none';
     const customVal = document.getElementById('acadCustomPicker')?.value || '';
+    const preparedChecked = document.getElementById('acadPrepared')?.checked || false;
     const aData = {
         subject,
         type: document.getElementById('acadType').value,
@@ -4820,7 +4924,8 @@ function saveAcademic() {
         desc: document.getElementById('acadDesc').value,
         note: document.getElementById('acadNote').value,
         reminder: persistReminderValue(reminder, customVal),
-        customReminderTime: customVal
+        customReminderTime: customVal,
+        prepared: preparedChecked
     };
     if (editId) {
         aData.id = parseInt(editId);
@@ -4858,6 +4963,7 @@ function openAcademicModal() {
     if (document.getElementById('acadRoom')) document.getElementById('acadRoom').value = '';
     document.getElementById('acadDesc').value = '';
     document.getElementById('acadNote').value = '';
+    if (document.getElementById('acadPrepared')) document.getElementById('acadPrepared').checked = false;
     if (document.getElementById('acadReminderOpt')) document.getElementById('acadReminderOpt').value = 'none';
     if (document.getElementById('acadCustomPickerRow')) document.getElementById('acadCustomPickerRow').style.display = 'none';
     delete document.getElementById('academicModal').dataset.editId;
@@ -4874,6 +4980,7 @@ function openAcademicModalById(id) {
     if (document.getElementById('acadRoom')) document.getElementById('acadRoom').value = a.room || '';
     document.getElementById('acadDesc').value = a.desc || '';
     document.getElementById('acadNote').value = a.note || '';
+    if (document.getElementById('acadPrepared')) document.getElementById('acadPrepared').checked = !!a.prepared;
     setReminderUI('acad', a.reminder);
     if (document.getElementById('acadCustomPicker')) document.getElementById('acadCustomPicker').value = a.customReminderTime || '';
     document.getElementById('academicModal').dataset.editId = a.id;
@@ -4885,8 +4992,9 @@ function renderAcademic() {
 
     const countEl = document.getElementById('acadComingUpCount');
     if (countEl) {
-        const upcomingCount = STATE.academic.filter(a => !a.date || new Date(a.date + 'T23:59:59') >= new Date()).length;
-        countEl.textContent = `${upcomingCount} coming up`;
+        const upcoming = STATE.academic.filter(a => !a.date || new Date(a.date + 'T23:59:59') >= new Date());
+        const prepCount = upcoming.filter(a => a.prepared).length;
+        countEl.textContent = `${prepCount} of ${upcoming.length} prepared`;
     }
 
     if (!STATE.academic.length) {
@@ -4897,7 +5005,11 @@ function renderAcademic() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const sorted = [...STATE.academic].sort((a, b) => new Date(a.date || '9999-12-31') - new Date(b.date || '9999-12-31'));
+    let filtered = [...STATE.academic];
+    if (activeAcademicFilter === 'prepared') filtered = filtered.filter(a => a.prepared);
+    else if (activeAcademicFilter === 'unprepared') filtered = filtered.filter(a => !a.prepared);
+
+    const sorted = filtered.sort((a, b) => new Date(a.date || '9999-12-31') - new Date(b.date || '9999-12-31'));
 
     const next7Days = [];
     const later = [];
@@ -4921,7 +5033,11 @@ function renderAcademic() {
         }
     });
 
-    let html = '';
+    let html = `<div style="display:flex; gap:8px; margin-bottom:12px;">
+        <div class="filter-tab ${activeAcademicFilter === 'all' ? 'active' : ''}" onclick="setAcademicFilter('all')">All</div>
+        <div class="filter-tab ${activeAcademicFilter === 'prepared' ? 'active' : ''}" onclick="setAcademicFilter('prepared')">✅ Prepared</div>
+        <div class="filter-tab ${activeAcademicFilter === 'unprepared' ? 'active' : ''}" onclick="setAcademicFilter('unprepared')">⏳ Not Prepared</div>
+    </div>`;
 
     const renderCard = (itemObj) => {
         const a = itemObj.a || itemObj;
@@ -4962,7 +5078,10 @@ function renderAcademic() {
         else if (typeLower.includes('midterm') || typeLower.includes('final') || typeLower.includes('exam')) typeIcon = '🎓';
         else if (typeLower.includes('project')) typeIcon = '💻';
 
-        return `<div class="card" style="display:flex; gap:14px; align-items:flex-start; cursor:pointer; position:relative; transition:transform 0.15s ease;" onclick="openAcademicModalById(${a.id})">
+        const cardBorder = a.prepared ? 'border:1px solid var(--green);' : '';
+        const prepBadge = a.prepared ? `<span style="background:rgba(16,185,129,0.15); color:var(--green); font-size:11px; font-weight:700; padding:2px 8px; border-radius:10px;">Prepared ✅</span>` : (diffDays !== null && diffDays <= 7 && diffDays >= 0 ? `<span style="background:rgba(245,158,11,0.15); color:var(--yellow); font-size:11px; font-weight:600; padding:2px 8px; border-radius:10px;">Not prepared</span>` : '');
+
+        return `<div class="card" style="display:flex; gap:14px; align-items:flex-start; cursor:pointer; position:relative; transition:transform 0.15s ease; ${cardBorder}" onclick="openAcademicModalById(${a.id})">
             <div style="background:${badgeColor}; color:#ffffff; border-radius:14px; padding:10px 8px; text-align:center; min-width:52px; flex-shrink:0; box-shadow:0 4px 12px rgba(0,0,0,0.15);">
                 <div style="font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; opacity:0.9;">${monthName}</div>
                 <div style="font-size:22px; font-weight:800; line-height:1.1; margin:2px 0;">${dayNum}</div>
@@ -4970,12 +5089,14 @@ function renderAcademic() {
             </div>
             <div style="flex:1; min-width:0;">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:4px;">
-                    <div style="display:flex; align-items:center; gap:6px;">
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                         <span style="font-size:13px;">${typeIcon}</span>
                         <span style="font-size:12px; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:0.5px;">${escapeHtml(a.type || 'Exam')}</span>
+                        ${prepBadge}
                     </div>
                     <div style="display:flex; align-items:center; gap:8px;">
                         ${countdownText ? `<span style="background:var(--surface2); color:var(--text2); font-size:11px; font-weight:600; padding:3px 8px; border-radius:12px; border:1px solid var(--border);">${countdownText}</span>` : ''}
+                        <button class="btn-secondary" onclick="toggleAcademicPrepared(event, ${a.id})" style="font-size:11px; padding:3px 8px; background:${a.prepared ? 'var(--green)' : 'var(--surface2)'}; color:${a.prepared ? '#000' : 'var(--text)'}; border-radius:8px;">${a.prepared ? '✓ Prepared' : 'Mark Prepared'}</button>
                         <span onclick="delAcademic(event, ${a.id})" style="color:var(--text3); font-size:14px; cursor:pointer; padding:2px;" title="Delete">🗑️</span>
                     </div>
                 </div>
@@ -5041,71 +5162,6 @@ function saveTransaction() { const amount = parseFloat(document.getElementById('
 function deleteExpense(btn) { const expenseId = btn.getAttribute('data-expense-id'); const accountId = btn.getAttribute('data-account-id'); if (!expenseId || expenseId === 'undefined') return toast('Cannot delete: missing ID.'); if (!confirm('Delete this transaction?')) return; STATE.expenses = STATE.expenses.filter(ex => ex.id != expenseId); renderTransactions(accountId); renderExpenses(); renderDashboard(); save(); toast('Transaction deleted 🗑️'); ofetch('delete_expense.php', { id: expenseId }); }
 function deleteAccount(id) { if (!confirm('Delete this account and all its transactions? This cannot be undone.')) return; STATE.accounts = STATE.accounts.filter(a => a.id != id); STATE.expenses = STATE.expenses.filter(e => e.accountId != id); renderExpenses(); hideTransactionDetail(); renderDashboard(); save(); toast('Account deleted 🗑️'); ofetch('delete_account.php', { id }); }
 function renderTransactions(accountId) { const list = document.getElementById('transactionList'); if (!list) return; const acc = STATE.accounts.find(a => a.id == accountId); const trans = STATE.expenses.filter(e => e.accountId == accountId).sort((a, b) => { const da = new Date((a.date || '1970-01-01') + 'T' + (a.time || '00:00:00')); const db = new Date((b.date || '1970-01-01') + 'T' + (b.time || '00:00:00')); const diff = db - da; if (diff !== 0) return diff; const idxA = STATE.expenses.indexOf(a); const idxB = STATE.expenses.indexOf(b); if (idxA !== -1 && idxB !== -1 && idxA !== idxB) { return idxB - idxA; } return (Number(b.id) || 0) - (Number(a.id) || 0); }); const expensesOnly = trans.filter(t => parseFloat(t.amount) > 0); const totalSpent = expensesOnly.reduce((s, t) => s + parseFloat(t.amount || 0), 0); const bal = getAccountBalance(accountId); const categoryIcons = { 'Food': '🍔', 'Transport': '🚗', 'Rent': '🏠', 'Shopping': '🛍️', 'Health': '💊', 'Entertainment': '🎮', 'Education': '📚', 'Utilities': '💡', 'Other': '📌', 'Deposit': '💰' }; const catColors = ['#7c6ef5', '#5de8c1', '#f5a623', '#f5647c', '#64c8f5', '#c87cf5', '#f57c64']; const catTotals = {}; expensesOnly.forEach(t => { catTotals[t.category] = (catTotals[t.category] || 0) + parseFloat(t.amount || 0); }); const catEntries = Object.entries(catTotals).sort((a, b) => b[1] - a[1]); let html = `<div style="background:linear-gradient(135deg,rgba(124,110,245,0.12),rgba(93,232,193,0.06));border:1px solid rgba(124,110,245,0.25);border-radius:var(--radius);padding:20px;margin-bottom:16px;"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">Current Balance</div><div style="font-family:'Syne',sans-serif;font-size:38px;font-weight:800;color:${bal >= 0 ? 'var(--accent2)' : 'var(--red)'};line-height:1;">${bal.toFixed(2)}</div><div style="display:flex;gap:24px;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);"><div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;">Total Spent</div><div style="font-size:18px;font-weight:700;color:var(--red);margin-top:2px;">-${totalSpent.toFixed(2)}</div></div><div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;">Transactions</div><div style="font-size:18px;font-weight:700;color:var(--text);margin-top:2px;">${trans.length}</div></div></div></div>`; if (catEntries.length > 0) { html += `<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:16px;"><div style="font-family:'Syne',sans-serif;font-size:14px;font-weight:700;margin-bottom:14px;">Spending by Category</div>`; catEntries.forEach(([cat, amt], i) => { const pct = totalSpent > 0 ? (amt / totalSpent * 100) : 0; const color = catColors[i % catColors.length]; const icon = categoryIcons[cat] || '📌'; html += `<div style="margin-bottom:10px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><div style="display:flex;align-items:center;gap:6px;font-size:13px;"><span>${icon}</span><span style="font-weight:500;">${escapeHtml(cat)}</span></div><div><span style="font-size:13px;font-weight:700;color:var(--red);">-${parseFloat(amt).toFixed(2)}</span><span style="font-size:10px;color:var(--text3);margin-left:6px;">${pct.toFixed(0)}%</span></div></div><div style="height:6px;background:var(--surface3);border-radius:3px;overflow:hidden;"><div style="height:100%;width:${pct}%;background:${color};border-radius:3px;transition:width 0.5s;"></div></div></div>`; }); html += `</div>`; } if (trans.length === 0) { html += `<div class="empty-state"><div class="empty-icon">💸</div><p>No expenses yet.<br>Tap + Expense to add one.</p></div>`; } else { const groups = {}; trans.forEach(t => { const d = t.date || 'Unknown'; if (!groups[d]) groups[d] = []; groups[d].push(t); }); const todayStr = fmtDate(new Date()); Object.keys(groups).sort((a, b) => new Date(b) - new Date(a)).forEach(date => { const dayTotal = groups[date].filter(t => t.amount > 0).reduce((s, t) => s + parseFloat(t.amount || 0), 0); let displayDate; try { displayDate = date === todayStr ? 'Today' : new Date(date + 'T00:00:00').toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' }); } catch (e) { displayDate = date; } html += `<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:1px;margin:16px 0 8px;padding:0 4px;"><span>${displayDate}</span><span style="color:var(--red);">-${dayTotal.toFixed(2)}</span></div>`; groups[date].forEach(t => { const isIncome = parseFloat(t.amount) < 0; const displayAmt = Math.abs(parseFloat(t.amount)).toFixed(2); const amtSign = isIncome ? '+' : '-'; const amtColor = isIncome ? 'var(--green)' : 'var(--red)'; const icon = isIncome ? '💰' : (categoryIcons[t.category] || '📌'); let timeDisplay = ''; if (t.time) { const [h, m] = t.time.split(':').map(Number); const ampm = h >= 12 ? 'PM' : 'AM'; const dh = h > 12 ? h - 12 : h === 0 ? 12 : h; timeDisplay = `${dh}:${String(m).padStart(2, '0')} ${ampm}`; } html += `<div style="display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:8px;"><div style="width:44px;height:44px;border-radius:12px;background:${isIncome ? 'rgba(93,232,193,0.1)' : 'rgba(245,100,124,0.1)'};flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px;">${icon}</div><div style="flex:1;min-width:0;"><div style="font-size:14px;font-weight:600;">${escapeHtml(t.category)}</div><div style="font-size:11px;color:var(--text2);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(t.note || 'No note')}</div>${timeDisplay ? `<div style="font-size:10px;color:var(--text3);margin-top:3px;">🕐 ${timeDisplay}</div>` : ''}</div><div style="text-align:right;flex-shrink:0;"><div style="font-family:'Syne',sans-serif;font-size:16px;font-weight:700;color:${amtColor};">${amtSign}${displayAmt}</div><button data-expense-id="${t.id}" data-account-id="${accountId}" onclick="deleteExpense(this)" style="background:none;border:none;font-size:18px;color:var(--text3);cursor:pointer;margin-top:6px;padding:2px;">🗑</button></div></div>`; }); }); } list.innerHTML = html; }
-
-function handleSharedLink(sharedText) {
-    if (!sharedText || !sharedText.trim()) return;
-
-    const text = sharedText.trim();
-
-    // Extract URL if present
-    const urlMatch = text.match(/(https?:\/\/[^\s]+)/i);
-    const url = urlMatch ? urlMatch[0] : null;
-
-    // Determine Title
-    let title = 'Shared Link';
-    if (url) {
-        let cleanText = text.replace(url, '').replace(/Check out this video on YouTube/i, '').replace(/[-–—:]+$/, '').trim();
-        if (cleanText) {
-            title = cleanText;
-        } else if (url.includes('youtu.be') || url.includes('youtube.com')) {
-            title = 'YouTube Video';
-        } else {
-            try {
-                const domain = new URL(url).hostname.replace(/^www\./, '');
-                title = `Link: ${domain}`;
-            } catch (e) {
-                title = 'Shared Link';
-            }
-        }
-    } else {
-        title = text.length > 30 ? text.substring(0, 30) + '...' : text;
-    }
-
-    // Ensure 'links' tag exists in customTags
-    if (!STATE.customTags) STATE.customTags = [];
-    if (!STATE.customTags.includes('links')) {
-        STATE.customTags.push('links');
-    }
-
-    const now = new Date().toISOString();
-    const tempId = Date.now();
-    const noteData = {
-        id: tempId,
-        title: title,
-        body: text,
-        tags: ['links'],
-        pinned: false,
-        archived: false,
-        trashed: false,
-        updatedAt: now
-    };
-
-    STATE.notes.unshift(noteData);
-    save();
-
-    // Sync to Supabase cloud
-    ofetch('add_note.php', noteData, d => {
-        const n = STATE.notes.find(x => x.id === tempId);
-        if (n) n.id = d.id;
-        save();
-        if (currentScreen === 'notes') renderNotes();
-    });
-
-    // Navigate to Notes screen and activate 'links' tag filter
-    navTo('notes');
-    setNoteTagFilter('links');
-    toast('Link saved to Notes under #links! 🔗');
-}
 
 // ===================== NOTES (Google Keep style) =====================
 const NOTE_COLORS = ['', '#7c6ef5', '#10b981', '#f59e0b', '#f5647c', '#06b6d4', '#c87cf5', '#f57c64', '#3b82f6', '#fb7185', '#34d399', '#fbbf24', '#38bdf8', '#c084fc'];
@@ -8499,7 +8555,7 @@ function initPullToRefresh() {
     let currentY = 0;
     let isPulling = false;
     let isRefreshing = false;
-    const PULL_THRESHOLD = 75;
+    const PULL_THRESHOLD = 160;
 
     const ptrIndicator = document.getElementById('ptrIndicator');
     const ptrIcon = ptrIndicator ? ptrIndicator.querySelector('.ptr-icon') : null;
@@ -8507,12 +8563,15 @@ function initPullToRefresh() {
 
     document.addEventListener('touchstart', (e) => {
         if (isRefreshing) return;
+        if (typeof getTopmostOpenModal === 'function' && getTopmostOpenModal()) return;
 
         const activeScreen = document.querySelector('.screen.active');
         if (!activeScreen) return;
 
-        if (activeScreen.scrollTop <= 0) {
-            startY = e.touches[0].clientY;
+        // Require touch to start in top 180px region of screen when screen is at top
+        const touchY = e.touches[0].clientY;
+        if (activeScreen.scrollTop <= 0 && touchY <= 180) {
+            startY = touchY;
             isPulling = true;
         } else {
             isPulling = false;
@@ -8536,17 +8595,17 @@ function initPullToRefresh() {
         const diffY = currentY - startY;
 
         if (diffY > 0) {
-            const pullHeight = Math.min(Math.pow(diffY, 0.82), 110);
+            const pullHeight = Math.min(diffY * 0.45, 90);
 
             if (ptrIndicator) {
                 ptrIndicator.classList.add('active');
                 ptrIndicator.style.height = `${pullHeight}px`;
 
-                if (pullHeight >= PULL_THRESHOLD) {
+                if (diffY >= PULL_THRESHOLD) {
                     if (ptrIcon) ptrIcon.style.transform = 'rotate(180deg)';
                     if (ptrText) ptrText.textContent = 'Release to sync cloud ☁️';
                 } else {
-                    if (ptrIcon) ptrIcon.style.transform = `rotate(${(pullHeight / PULL_THRESHOLD) * 180}deg)`;
+                    if (ptrIcon) ptrIcon.style.transform = `rotate(${(diffY / PULL_THRESHOLD) * 180}deg)`;
                     if (ptrText) ptrText.textContent = 'Pull down to sync...';
                 }
             }
@@ -8558,9 +8617,8 @@ function initPullToRefresh() {
         isPulling = false;
 
         const diffY = currentY - startY;
-        const pullHeight = Math.min(Math.pow(Math.max(0, diffY), 0.82), 110);
 
-        if (pullHeight >= PULL_THRESHOLD) {
+        if (diffY >= PULL_THRESHOLD) {
             isRefreshing = true;
             if (ptrIndicator) {
                 ptrIndicator.style.height = '56px';
@@ -8875,4 +8933,495 @@ function togglePasswordVisibility(inputId, btnOrIconId) {
             }
         }
     }
+}
+
+// ============================================================
+// TASK 1 - PC BROWSER KEYBOARD ENGINE
+// ============================================================
+const MODAL_SAVE_MAP = {
+    taskModal: 'saveTask',
+    plannerModal: 'savePlan',
+    counterModal: 'saveCounter',
+    moneyModal: 'saveMoney',
+    alarmModal: 'saveAlarm',
+    roadmapModal: 'saveRoadmap',
+    stepModal: 'saveStep',
+    attRoutineModal: 'saveAttRoutine',
+    academicModal: 'saveAcademic',
+    accountModal: 'saveAccount',
+    transactionModal: 'saveTransaction',
+    addFundModal: 'saveAddFund',
+    linkModal: 'saveLink',
+    vaultFolderModal: 'saveVaultFolder',
+    sleepModal: 'saveSleepLog',
+    changePasswordModal: 'changeUserPassword',
+    vaultMoveModal: 'confirmMoveVaultFile',
+    noteModal: 'saveNote',
+    whiteboardModal: 'saveWhiteboardNote',
+    aiAssistantModal: 'processAiTextInput',
+    guitarModal: 'saveGuitarSong'
+};
+
+function getTopmostOpenModal() {
+    const openModals = Array.from(document.querySelectorAll('.modal-overlay.open, .modal.open'));
+    return openModals.length > 0 ? openModals[openModals.length - 1] : null;
+}
+
+function saveTopmostModal(modalEl) {
+    if (!modalEl || !modalEl.id) return;
+    const fnName = MODAL_SAVE_MAP[modalEl.id];
+    if (fnName && typeof window[fnName] === 'function') {
+        window[fnName]();
+    }
+}
+
+function initKeyboardEngine() {
+    window.addEventListener('keydown', function (e) {
+        if (e.isComposing || e.keyCode === 229) return;
+
+        const topModal = getTopmostOpenModal();
+        const target = e.target;
+        const tag = target ? target.tagName.toUpperCase() : '';
+        const isEditable = target && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable);
+
+        if (topModal) {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                if (topModal.id) closeModal(topModal.id);
+                else topModal.classList.remove('open');
+                return;
+            }
+
+            if (e.key === 'Tab') {
+                const focusables = Array.from(topModal.querySelectorAll('a[href], area[href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex="0"]'))
+                    .filter(el => el.offsetWidth > 0 || el.offsetHeight > 0 || el === document.activeElement);
+                if (focusables.length > 0) {
+                    const first = focusables[0];
+                    const last = focusables[focusables.length - 1];
+                    if (e.shiftKey && document.activeElement === first) {
+                        e.preventDefault();
+                        last.focus();
+                        return;
+                    } else if (!e.shiftKey && document.activeElement === last) {
+                        e.preventDefault();
+                        first.focus();
+                        return;
+                    }
+                }
+            }
+
+            if (e.key === 'Enter') {
+                if (tag === 'SELECT' || tag === 'BUTTON' || target.id === 'noteChecklistInput' || target.classList.contains('note-checklist-item-input')) {
+                    return;
+                }
+
+                if (tag === 'TEXTAREA') {
+                    if (target.id === 'aiTextInput') {
+                        if (!e.shiftKey) {
+                            e.preventDefault();
+                            if (typeof processAiTextInput === 'function') processAiTextInput();
+                        }
+                        return;
+                    }
+                    if (e.ctrlKey || e.metaKey) {
+                        e.preventDefault();
+                        saveTopmostModal(topModal);
+                    }
+                    return;
+                }
+
+                e.preventDefault();
+                saveTopmostModal(topModal);
+                return;
+            }
+
+            if (topModal.id === 'whiteboardModal' && !isEditable) {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                    e.preventDefault();
+                    if (e.shiftKey && typeof redoWb === 'function') redoWb();
+                    else if (typeof undoWb === 'function') undoWb();
+                    return;
+                }
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+                    e.preventDefault();
+                    if (typeof redoWb === 'function') redoWb();
+                    return;
+                }
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                    e.preventDefault();
+                    if (typeof saveWhiteboardNote === 'function') saveWhiteboardNote();
+                    return;
+                }
+                if (e.key === 'Delete' || e.key === 'Backspace') {
+                    e.preventDefault();
+                    if (typeof deleteWbSelected === 'function') deleteWbSelected();
+                    return;
+                }
+                const toolsMap = { v: 'select', h: 'pan', p: 'pen', e: 'eraser', a: 'arrow', t: 'text', r: 'rect', c: 'circle' };
+                if (toolsMap[e.key.toLowerCase()] && typeof setWbTool === 'function') {
+                    e.preventDefault();
+                    setWbTool(toolsMap[e.key.toLowerCase()]);
+                    return;
+                }
+            }
+
+            return;
+        }
+
+        if (e.key === 'Escape') {
+            const sideDrawer = document.getElementById('sideNavDrawer');
+            if (sideDrawer && sideDrawer.classList.contains('open')) {
+                closeSideNav();
+                return;
+            }
+            const standbyEl = document.getElementById('zenStandby');
+            if (standbyEl && standbyEl.style.display === 'flex') {
+                exitStandby();
+                return;
+            }
+            if (document.getElementById('guitarViewerModal')?.classList.contains('open')) {
+                closeGuitarViewer();
+                return;
+            }
+        }
+
+        if (isEditable) return;
+
+        if (e.key === 'n' || e.key === 'N') {
+            e.preventDefault();
+            handleFabClick();
+            return;
+        }
+
+        if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
+            e.preventDefault();
+            const searchBoxes = ['guitarSearch', 'noteSearch', 'linkSearch'];
+            for (const id of searchBoxes) {
+                const box = document.getElementById(id);
+                if (box && box.offsetWidth > 0 && box.offsetHeight > 0) {
+                    box.focus();
+                    box.select();
+                    break;
+                }
+            }
+            return;
+        }
+
+        if (e.altKey && e.key >= '1' && e.key <= '9') {
+            e.preventDefault();
+            const idx = parseInt(e.key) - 1;
+            const prefs = STATE.navPreferences || [];
+            if (idx < prefs.length) {
+                navTo(prefs[idx]);
+            }
+            return;
+        }
+
+        if (currentScreen === 'planner') {
+            if (e.key === 'ArrowLeft') { e.preventDefault(); if (typeof prevWeek === 'function') prevWeek(); return; }
+            if (e.key === 'ArrowRight') { e.preventDefault(); if (typeof nextWeek === 'function') nextWeek(); return; }
+            if (e.key === 't' || e.key === 'T') { e.preventDefault(); if (typeof goToTodayInPlanner === 'function') goToTodayInPlanner(); return; }
+        }
+    });
+
+    const observer = new MutationObserver(function (mutations) {
+        mutations.forEach(function (m) {
+            if (m.type === 'attributes' && m.attributeName === 'class') {
+                const el = m.target;
+                if (el.classList.contains('open')) {
+                    setTimeout(function () {
+                        const firstInput = el.querySelector('input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])');
+                        if (firstInput && (firstInput.offsetWidth > 0 || firstInput.offsetHeight > 0)) {
+                            firstInput.focus();
+                        }
+                    }, 50);
+                }
+            }
+        });
+    });
+
+    document.querySelectorAll('.modal-overlay, .modal').forEach(function (modalEl) {
+        observer.observe(modalEl, { attributes: true, attributeFilter: ['class'] });
+    });
+}
+
+// ============================================================
+// TASK 7 - SHARE FILES TO VAULT ENGINE
+// ============================================================
+if (!window.processedSharedFileIds) window.processedSharedFileIds = new Set();
+
+async function handleSharedFiles(rawMetaJson) {
+    if (!rawMetaJson) return;
+    try {
+        const fileMetas = typeof rawMetaJson === 'string' ? JSON.parse(rawMetaJson) : rawMetaJson;
+        if (!Array.isArray(fileMetas) || !fileMetas.length) return;
+
+        const newMetas = fileMetas.filter(m => {
+            if (window.processedSharedFileIds.has(m.id)) return false;
+            window.processedSharedFileIds.add(m.id);
+            return true;
+        });
+
+        if (!newMetas.length) return;
+
+        const { data: sessionData } = await supabaseClient.auth.getSession();
+        if (!sessionData?.session?.user) {
+            toast('Please log in to upload shared files to Vault.');
+            document.getElementById('authModal').style.display = 'flex';
+            return;
+        }
+
+        toast(`Processing ${newMetas.length} shared file(s)... 📂`);
+        const filesArray = [];
+
+        for (const meta of newMetas) {
+            const chunkSize = 512 * 1024;
+            const chunks = [];
+            let offset = 0;
+
+            while (offset < meta.size) {
+                const length = Math.min(chunkSize, meta.size - offset);
+                const b64 = window.AndroidInterface.readSharedFileChunk(meta.id, offset, length);
+                if (!b64) break;
+
+                const binaryStr = atob(b64);
+                const bytes = new Uint8Array(binaryStr.length);
+                for (let i = 0; i < binaryStr.length; i++) {
+                    bytes[i] = binaryStr.charCodeAt(i);
+                }
+                chunks.push(bytes);
+                offset += length;
+            }
+
+            const blob = new Blob(chunks, { type: meta.mime || 'application/octet-stream' });
+            const fileObj = new File([blob], meta.name || 'shared_file', { type: meta.mime || 'application/octet-stream' });
+            filesArray.push(fileObj);
+        }
+
+        if (filesArray.length > 0) {
+            currentVaultFolderId = null;
+            navTo('vault');
+            if (typeof uploadFile === 'function') {
+                await uploadFile(filesArray);
+                if (window.AndroidInterface && typeof window.AndroidInterface.clearSharedFiles === 'function') {
+                    window.AndroidInterface.clearSharedFiles();
+                }
+            }
+        }
+    } catch (e) {
+        console.warn('handleSharedFiles error', e);
+        toast('Failed to process shared files.');
+    }
+}
+
+// ============================================================
+// TASK 2 - MINIMALISTIC GUITAR CHORDS MODULE
+// ============================================================
+let activeGuitarSongId = null;
+let guitarTransposedSemitones = 0;
+
+const CHORD_REGEX = /^[A-G][#b]?(m|maj|min|dim|aug|sus[24]?|add\d+|\d+)*(\/[A-G][#b]?)?$/;
+const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLATS  = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+function renderGuitarList() {
+    const listEl = document.getElementById('guitarSongsList');
+    if (!listEl) return;
+
+    if (!STATE.guitarSongs) STATE.guitarSongs = [];
+    let list = [...STATE.guitarSongs];
+
+    const q = (document.getElementById('guitarSearch')?.value || '').trim().toLowerCase();
+    if (q) {
+        list = list.filter(s =>
+            (s.title || '').toLowerCase().includes(q) ||
+            (s.content || '').toLowerCase().includes(q)
+        );
+    }
+
+    list.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+
+    if (!list.length) {
+        listEl.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><div class="empty-icon">🎸</div><p>No guitar songs yet.<br>Tap <strong>+ New Song</strong> to add one!</p></div>`;
+        return;
+    }
+
+    listEl.innerHTML = list.map(s => {
+        const preview = (s.content || '').trim().split('\n').slice(0, 2).join('\n');
+        return `<div class="card" style="cursor:pointer; display:flex; flex-direction:column; gap:8px;" onclick="openGuitarViewer(${s.id})">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div style="font-size:16px; font-weight:800; color:var(--text); line-height:1.2;">${escapeHtml(s.title)}</div>
+                <span style="font-size:12px; color:var(--accent2); font-weight:700;">Chords</span>
+            </div>
+            ${preview ? `<div style="font-family:'JetBrains Mono', 'Fira Code', monospace; font-size:12px; color:var(--text3); white-space:pre; overflow:hidden; text-overflow:ellipsis; max-height:36px; line-height:1.4;">${escapeHtml(preview)}</div>` : ''}
+        </div>`;
+    }).join('');
+}
+
+function openGuitarModal(songId = null) {
+    activeGuitarSongId = songId;
+    const titleEl = document.getElementById('guitarModalTitle');
+    const titleIn = document.getElementById('guitarTitle');
+    const contentIn = document.getElementById('guitarContent');
+
+    if (songId) {
+        const s = (STATE.guitarSongs || []).find(x => x.id === songId);
+        if (s) {
+            if (titleEl) titleEl.textContent = 'Edit Song';
+            if (titleIn) titleIn.value = s.title || '';
+            if (contentIn) contentIn.value = s.content || '';
+        }
+    } else {
+        if (titleEl) titleEl.textContent = 'New Song';
+        if (titleIn) titleIn.value = '';
+        if (contentIn) contentIn.value = '';
+    }
+
+    document.getElementById('guitarModal')?.classList.add('open');
+}
+
+function openGuitarModalById(id) {
+    openGuitarModal(id);
+}
+
+function saveGuitarSong() {
+    const title = document.getElementById('guitarTitle').value.trim();
+    if (!title) return toast('Please enter a song name');
+
+    const content = document.getElementById('guitarContent').value;
+    const now = new Date().toISOString();
+    if (!STATE.guitarSongs) STATE.guitarSongs = [];
+
+    if (activeGuitarSongId) {
+        const s = STATE.guitarSongs.find(x => x.id === activeGuitarSongId);
+        if (s) {
+            s.title = title; s.content = content; s.updatedAt = now;
+            save(); renderGuitarList(); closeModal('guitarModal');
+            if (document.getElementById('guitarViewerModal')?.classList.contains('open')) {
+                openGuitarViewer(s.id);
+            }
+            ofetch('update_guitar.php', { id: s.id, title, content, updatedAt: now });
+            toast('Song saved! 🎸');
+        }
+    } else {
+        const tempId = Date.now();
+        const songData = { id: tempId, title, content, updatedAt: now };
+        STATE.guitarSongs.unshift(songData);
+        save(); renderGuitarList(); closeModal('guitarModal');
+        ofetch('add_guitar.php', songData, d => {
+            const s = STATE.guitarSongs.find(x => x.id === tempId);
+            if (s) s.id = d.id;
+            save(); renderGuitarList();
+        });
+        toast('Song created! 🎸');
+    }
+}
+
+function autoSaveGuitarSongOnClose() {
+    const title = document.getElementById('guitarTitle')?.value.trim();
+    const content = document.getElementById('guitarContent')?.value.trim();
+    if (title || content) {
+        saveGuitarSong();
+    }
+}
+
+function deleteGuitarSong(e, id) {
+    if (e) e.stopPropagation();
+    if (!confirm('Delete this guitar song?')) return;
+    STATE.guitarSongs = (STATE.guitarSongs || []).filter(s => s.id !== id);
+    save(); renderGuitarList();
+    if (document.getElementById('guitarViewerModal')?.classList.contains('open')) {
+        closeGuitarViewer();
+    }
+    ofetch('delete_guitar.php', { id });
+    toast('Song deleted! 🗑️');
+}
+
+function openGuitarViewer(id) {
+    const s = (STATE.guitarSongs || []).find(x => x.id === id);
+    if (!s) return;
+    activeGuitarSongId = id;
+    guitarTransposedSemitones = 0;
+
+    document.getElementById('guitarViewTitle').textContent = s.title;
+    document.getElementById('guitarViewKey').textContent = '0';
+
+    renderGuitarSongContent(s.content, 0);
+
+    const modal = document.getElementById('guitarViewerModal');
+    if (modal) modal.classList.add('open');
+}
+
+function closeGuitarViewer() {
+    document.getElementById('guitarViewerModal')?.classList.remove('open');
+}
+
+function transposeNote(note, semitones) {
+    let list = SHARPS;
+    let idx = list.indexOf(note);
+    if (idx === -1) { list = FLATS; idx = list.indexOf(note); }
+    if (idx === -1) return note;
+    let newIdx = (idx + semitones) % 12;
+    if (newIdx < 0) newIdx += 12;
+    return SHARPS[newIdx];
+}
+
+function transposeChordToken(chordStr, semitones) {
+    if (!chordStr || semitones === 0) return chordStr;
+    return chordStr.replace(/^[A-G][#b]?/, match => transposeNote(match, semitones))
+                   .replace(/\/([A-G][#b]?)/, (match, p1) => '/' + transposeNote(p1, semitones));
+}
+
+function isChordLine(line) {
+    const tokens = line.trim().split(/\s+/);
+    if (!tokens.length || (tokens.length === 1 && !tokens[0])) return false;
+    return tokens.every(t => CHORD_REGEX.test(t));
+}
+
+function renderGuitarSongContent(rawContent, semitones) {
+    const container = document.getElementById('guitarSongContainer');
+    if (!container) return;
+
+    if (!rawContent) {
+        container.innerHTML = '<div style="color:var(--text3); font-style:italic;">No chords provided.</div>';
+        return;
+    }
+
+    const lines = rawContent.split('\n');
+    let html = '';
+
+    lines.forEach(line => {
+        if (isChordLine(line)) {
+            let transposedLine = line;
+            if (semitones !== 0) {
+                transposedLine = line.replace(/\S+/g, token => {
+                    const transposed = transposeChordToken(token, semitones);
+                    return transposed.length < token.length ? transposed + ' '.repeat(token.length - transposed.length) : transposed;
+                });
+            }
+            html += `<div style="color:var(--accent2); font-weight:700;">${escapeHtml(transposedLine)}</div>`;
+        } else if (/^\s*\[.*\]\s*$/.test(line)) {
+            html += `<div style="color:var(--accent); font-weight:800; margin-top:12px; font-size:1.05em;">${escapeHtml(line)}</div>`;
+        } else {
+            html += `<div>${escapeHtml(line)}</div>`;
+        }
+    });
+
+    container.innerHTML = html;
+}
+
+function transposeGuitarSong(semitones) {
+    const s = (STATE.guitarSongs || []).find(x => x.id === activeGuitarSongId);
+    if (!s) return;
+
+    guitarTransposedSemitones += semitones;
+    document.getElementById('guitarViewKey').textContent = `${guitarTransposedSemitones > 0 ? '+' : ''}${guitarTransposedSemitones}`;
+    renderGuitarSongContent(s.content, guitarTransposedSemitones);
+}
+
+function shareGuitarSong() {
+    const s = (STATE.guitarSongs || []).find(x => x.id === activeGuitarSongId);
+    if (!s) return;
+    const text = `${s.title}\n\n${s.content}`;
+    navigator.clipboard.writeText(text).then(() => toast('Song copied to clipboard! 📋')).catch(() => toast('Could not copy song.'));
 }

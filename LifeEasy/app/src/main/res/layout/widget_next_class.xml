@@ -22,6 +22,14 @@
             android:textColor="#111827"
             android:textSize="15sp"
             android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btn_next_class_widget_refresh"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:contentDescription="Refresh"
+            android:src="@android:drawable/ic_popup_sync" />
     </LinearLayout>
 
     <!-- Collection ListView -->

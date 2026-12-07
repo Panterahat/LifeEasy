@@ -56,7 +56,8 @@ data class AcademicItem(
     val due: String?,
     val subject: String?,
     val type: String?,
-    val countdownText: String = ""
+    val countdownText: String = "",
+    val prepared: Boolean = false
 )
 
 object WidgetDataStore {
@@ -189,22 +190,40 @@ object WidgetDataStore {
         val tasksJson = getPrefs(context).getString(KEY_TASKS_JSON, "[]") ?: "[]"
         try {
             val jsonArray = JSONArray(tasksJson)
-            var targetFound = false
+            var targetFoundIdx = -1
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
                 if (obj.optString("id") == taskId) {
                     val current = obj.optBoolean("completed", false)
                     obj.put("completed", !current)
-                    targetFound = true
+                    targetFoundIdx = i
                     break
                 }
             }
-            if (targetFound) {
+            if (targetFoundIdx >= 0) {
                 getPrefs(context).edit().putString(KEY_TASKS_JSON, jsonArray.toString()).apply()
 
                 val pendingJson = getPrefs(context).getString(KEY_PENDING_TASKS, "[]") ?: "[]"
                 val pendingArr = JSONArray(pendingJson)
-                pendingArr.put(taskId)
+                val newCompleted = jsonArray.getJSONObject(targetFoundIdx).optBoolean("completed", false)
+                var updated = false
+                for (j in 0 until pendingArr.length()) {
+                    val item = pendingArr.optJSONObject(j)
+                    if (item != null && item.optString("id") == taskId) {
+                        item.put("completed", newCompleted)
+                        item.put("ts", System.currentTimeMillis())
+                        updated = true
+                        break
+                    }
+                }
+                if (!updated) {
+                    val taskObj = JSONObject().apply {
+                        put("id", taskId)
+                        put("completed", newCompleted)
+                        put("ts", System.currentTimeMillis())
+                    }
+                    pendingArr.put(taskObj)
+                }
                 getPrefs(context).edit().putString(KEY_PENDING_TASKS, pendingArr.toString()).apply()
             }
         } catch (e: Exception) {
@@ -283,11 +302,25 @@ object WidgetDataStore {
 
                 val pendingJson = getPrefs(context).getString(KEY_PENDING_COUNTERS, "[]") ?: "[]"
                 val pendingArr = JSONArray(pendingJson)
-                val adjObj = JSONObject().apply {
-                    put("id", counterId)
-                    put("delta", deltaApplied)
+                var updated = false
+                for (j in 0 until pendingArr.length()) {
+                    val item = pendingArr.optJSONObject(j)
+                    if (item != null && item.optString("id") == counterId) {
+                        val prevDelta = item.optDouble("delta", 0.0)
+                        item.put("delta", prevDelta + deltaApplied)
+                        item.put("ts", System.currentTimeMillis())
+                        updated = true
+                        break
+                    }
                 }
-                pendingArr.put(adjObj)
+                if (!updated) {
+                    val adjObj = JSONObject().apply {
+                        put("id", counterId)
+                        put("delta", deltaApplied)
+                        put("ts", System.currentTimeMillis())
+                    }
+                    pendingArr.put(adjObj)
+                }
                 getPrefs(context).edit().putString(KEY_PENDING_COUNTERS, pendingArr.toString()).apply()
             }
         } catch (e: Exception) {
@@ -413,7 +446,8 @@ object WidgetDataStore {
                                 else -> "In ${diffDays / 30}mo ⏳"
                             }
                             val displaySubj = if (roomStr.isNotBlank()) "$subject (Room $roomStr)" else subject
-                            items.add(targetCal.timeInMillis to AcademicItem(id, rawTitle, dateStr, displaySubj, type, countdownStr))
+                            val prepared = obj.optBoolean("prepared", false)
+                            items.add(targetCal.timeInMillis to AcademicItem(id, rawTitle, dateStr, displaySubj, type, countdownStr, prepared))
                         }
                     }
                 }

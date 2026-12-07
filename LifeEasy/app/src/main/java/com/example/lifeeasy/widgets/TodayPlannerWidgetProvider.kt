@@ -3,6 +3,7 @@ package com.example.lifeeasy.widgets
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -11,6 +12,10 @@ import com.example.lifeeasy.MainActivity
 import com.example.lifeeasy.R
 
 class TodayPlannerWidgetProvider : AppWidgetProvider() {
+
+    companion object {
+        const val ACTION_REFRESH = "com.example.lifeeasy.widgets.ACTION_REFRESH"
+    }
 
     override fun onUpdate(
         context: Context,
@@ -21,6 +26,17 @@ class TodayPlannerWidgetProvider : AppWidgetProvider() {
             updateAppWidget(context, appWidgetManager, appWidgetId)
         }
         super.onUpdate(context, appWidgetManager, appWidgetIds)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH) {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, TodayPlannerWidgetProvider::class.java)
+            val ids = appWidgetManager.getAppWidgetIds(component)
+            onUpdate(context, appWidgetManager, ids)
+            WidgetDataStore.notifyAllWidgets(context)
+        }
     }
 
     private fun updateAppWidget(
@@ -50,6 +66,17 @@ class TodayPlannerWidgetProvider : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_planner_header, headerPendingIntent)
+
+        val refreshIntent = Intent(context, TodayPlannerWidgetProvider::class.java).apply {
+            action = ACTION_REFRESH
+        }
+        val refreshPendingIntent = PendingIntent.getBroadcast(
+            context,
+            404,
+            refreshIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        views.setOnClickPendingIntent(R.id.btn_planner_widget_refresh, refreshPendingIntent)
 
         val plans = WidgetDataStore.getTodayPlans(context)
         views.setTextViewText(R.id.planner_summary, "${plans.size} events")

@@ -648,6 +648,28 @@ body {
     .note-grand-footer button {
         flex: 1;
         /* Makes Cancel/Save buttons take equal width when stacked */
+    }
+}
+
+/* =========================================================
+   KEYBOARD ACCESSIBILITY & FOCUS OUTLINES (TASK 1)
+   ========================================================= */
+:focus-visible {
+    outline: 2px solid var(--accent) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 3px rgba(124, 110, 245, 0.3) !important;
+}
+
+.nav-item:focus-visible,
+.drawer-item:focus-visible,
+.filter-tab:focus-visible,
+.color-swatch:focus-visible,
+.color-opt:focus-visible,
+#catDropdownTrigger:focus-visible {
+    outline: 2px solid var(--accent) !important;
+    outline-offset: 2px !important;
+    border-radius: var(--radius-sm);
+}
         padding: 12px !important;
         font-size: 14px;
     }

@@ -3,6 +3,7 @@ package com.example.lifeeasy.widgets
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -14,6 +15,10 @@ import java.util.Locale
 
 class DailyCountersWidgetProvider : AppWidgetProvider() {
 
+    companion object {
+        const val ACTION_REFRESH = "com.example.lifeeasy.widgets.ACTION_REFRESH"
+    }
+
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -23,6 +28,17 @@ class DailyCountersWidgetProvider : AppWidgetProvider() {
             updateAppWidget(context, appWidgetManager, appWidgetId)
         }
         super.onUpdate(context, appWidgetManager, appWidgetIds)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH) {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, DailyCountersWidgetProvider::class.java)
+            val ids = appWidgetManager.getAppWidgetIds(component)
+            onUpdate(context, appWidgetManager, ids)
+            WidgetDataStore.notifyAllWidgets(context)
+        }
     }
 
     private fun updateAppWidget(
@@ -100,6 +116,17 @@ class DailyCountersWidgetProvider : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.btn_counter_widget_settings, configPendingIntent)
+
+        val refreshIntent = Intent(context, DailyCountersWidgetProvider::class.java).apply {
+            action = ACTION_REFRESH
+        }
+        val refreshPendingIntent = PendingIntent.getBroadcast(
+            context,
+            204,
+            refreshIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        views.setOnClickPendingIntent(R.id.btn_counter_widget_refresh, refreshPendingIntent)
 
         views.setTextViewText(R.id.counters_summary, "${counters.size} counters")
 

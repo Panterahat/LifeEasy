@@ -3329,6 +3329,22 @@
             <div id="linksGrid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:16px;"></div>
         </div>
 
+        <!-- GUITAR CHORDS SCREEN -->
+        <div class="screen" id="screen-guitar">
+            <div class="section-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <div class="section-title">🎸 Guitar Chords</div>
+                <button class="btn-primary" onclick="openGuitarModal()" style="font-size:13px; padding:8px 16px;">+ New Song</button>
+            </div>
+
+            <!-- Search Bar -->
+            <div class="card" style="padding:12px; margin-bottom:16px;">
+                <input type="text" id="guitarSearch" class="input" placeholder="🔍 Search songs or chords..." oninput="renderGuitarList()" style="border:none; padding:0; background:transparent; font-size:14px;">
+            </div>
+
+            <!-- Songs List -->
+            <div id="guitarSongsList" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:12px;"></div>
+        </div>
+
         <!-- SLEEP TRACKER -->
         <div class="screen" id="screen-sleep">
             <div class="section-header">
@@ -3978,6 +3994,10 @@
             <label class="label">Custom Reminder Time</label>
             <input class="input" type="datetime-local" id="acadCustomPicker">
         </div>
+        <div class="form-row" style="display:flex; align-items:center; gap:10px; margin-top:10px;">
+            <input type="checkbox" id="acadPrepared" style="width:18px; height:18px; accent-color:var(--green); cursor:pointer;">
+            <label for="acadPrepared" style="font-size:14px; font-weight:600; cursor:pointer;">Mark as Prepared / Ready ✅</label>
+        </div>
         <div class="modal-footer"><button class="btn-secondary"
                                           onclick="closeModal('academicModal')">Cancel</button><button class="btn-primary"
                                                                                                        onclick="saveAcademic()">Save Event</button></div>
@@ -4127,6 +4147,66 @@
                 Cancel
             </button>
         </div>
+    </div>
+</div>
+
+<!-- GUITAR SONG MODAL -->
+<div class="modal-overlay" id="guitarModal">
+    <div class="modal" style="max-width:550px;">
+        <div class="modal-handle"></div>
+        <div class="modal-title" id="guitarModalTitle">New Song</div>
+
+        <div class="form-row">
+            <label class="label">Song Name *</label>
+            <input class="input" id="guitarTitle" placeholder="e.g. Hotel California">
+        </div>
+
+        <div class="form-row">
+            <label class="label">Chords &amp; Lyrics</label>
+            <textarea class="input" id="guitarContent" placeholder="Am           F&#10;On a dark desert highway...&#10;C            G&#10;Cool wind in my hair..." style="font-family:'JetBrains Mono', 'Fira Code', monospace; white-space:pre; min-height:260px; font-size:14px; line-height:1.5; word-break:normal; overflow-x:auto;"></textarea>
+        </div>
+
+        <div class="modal-footer">
+            <button class="btn-secondary" onclick="closeModal('guitarModal')">Cancel</button>
+            <button class="btn-primary" onclick="saveGuitarSong()">Save Song</button>
+        </div>
+    </div>
+</div>
+
+<!-- GUITAR VIEWER MODAL -->
+<div class="modal-overlay" id="guitarViewerModal" style="padding:0; background:var(--bg);">
+    <div style="display:flex; flex-direction:column; height:100vh; width:100vw; background:var(--bg); color:var(--text);">
+        <!-- Top Header Bar -->
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:14px 18px; background:var(--surface); border-bottom:1px solid var(--border); flex-shrink:0;">
+            <div style="display:flex; align-items:center; gap:12px; min-width:0;">
+                <button class="btn-secondary" onclick="closeGuitarViewer()" style="padding:6px 12px; font-size:13px; font-weight:600;">← Back</button>
+                <div id="guitarViewTitle" style="font-size:18px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Song Title</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+                <div style="display:flex; align-items:center; gap:4px; background:var(--surface2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:2px 6px;">
+                    <span style="font-size:11px; font-weight:700; color:var(--text2); margin-right:4px;">Transpose</span>
+                    <button class="btn-secondary" onclick="transposeGuitarSong(-1)" style="padding:2px 8px; font-size:12px; font-weight:800;">-</button>
+                    <span id="guitarViewKey" style="color:var(--accent2); font-weight:800; font-size:13px; min-width:18px; text-align:center;">0</span>
+                    <button class="btn-secondary" onclick="transposeGuitarSong(1)" style="padding:2px 8px; font-size:12px; font-weight:800;">+</button>
+                </div>
+                <button class="btn-secondary" onclick="shareGuitarSong()" style="padding:6px 10px; font-size:13px;" title="Copy Song">📋 Copy</button>
+                <button class="btn-secondary" onclick="openGuitarModalById(activeGuitarSongId)" style="padding:6px 12px; font-size:13px;" title="Edit Song">✏️ Edit</button>
+                <button class="btn-secondary" onclick="deleteGuitarSong(event, activeGuitarSongId)" style="padding:6px 10px; font-size:13px; color:var(--red);" title="Delete Song">🗑️</button>
+            </div>
+        </div>
+
+        <!-- Song Content -->
+        <div id="guitarSongContainer" style="flex:1; overflow-y:auto; padding:24px; font-family:'JetBrains Mono', 'Fira Code', monospace; font-size:15px; line-height:1.7; white-space:pre; overflow-x:auto;"></div>
+    </div>
+</div>
+
+<!-- CHORD DIAGRAM POPUP MODAL -->
+<div class="modal-overlay" id="chordDiagramModal">
+    <div class="modal" style="max-width:280px; text-align:center;">
+        <div class="modal-handle"></div>
+        <div class="modal-title" id="chordDiagramTitle" style="font-size:20px; font-weight:800; color:var(--accent2); margin-bottom:8px;">C Major</div>
+        <div id="chordSvgContainer" style="margin:12px 0;"></div>
+        <button class="btn-secondary" onclick="closeModal('chordDiagramModal')" style="width:100%;">Close</button>
     </div>
 </div>
 

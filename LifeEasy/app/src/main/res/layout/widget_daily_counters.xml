@@ -27,6 +27,15 @@
             android:textStyle="bold" />
 
         <ImageButton
+            android:id="@+id/btn_counter_widget_refresh"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:contentDescription="Refresh"
+            android:src="@android:drawable/ic_popup_sync" />
+
+        <ImageButton
             android:id="@+id/btn_counter_widget_settings"
             android:layout_width="28dp"
             android:layout_height="28dp"

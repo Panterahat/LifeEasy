@@ -42,7 +42,8 @@ class AcademicRemoteViewsFactory(
 
         val views = RemoteViews(context.packageName, R.layout.widget_academic_item)
         views.setTextViewText(R.id.academic_item_title, item.title)
-        views.setTextViewText(R.id.academic_item_badge, item.countdownText)
+        val badgeStr = if (item.prepared) "✅ ${item.countdownText}" else item.countdownText
+        views.setTextViewText(R.id.academic_item_badge, badgeStr)
 
         val subjStr = if (!item.subject.isNullOrEmpty()) "📖 ${item.subject}" else "📖 Academic Task"
         views.setTextViewText(R.id.academic_item_subject, subjStr)

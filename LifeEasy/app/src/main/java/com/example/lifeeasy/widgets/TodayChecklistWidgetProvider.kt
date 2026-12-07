@@ -3,6 +3,7 @@ package com.example.lifeeasy.widgets
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -14,6 +15,7 @@ class TodayChecklistWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_TOGGLE_TASK = "com.example.lifeeasy.widgets.ACTION_TOGGLE_TASK"
+        const val ACTION_REFRESH = "com.example.lifeeasy.widgets.ACTION_REFRESH"
         const val EXTRA_TASK_ID = "extra_task_id"
     }
 
@@ -36,6 +38,12 @@ class TodayChecklistWidgetProvider : AppWidgetProvider() {
             if (!taskId.isNullOrEmpty()) {
                 WidgetDataStore.toggleTask(context, taskId)
             }
+        } else if (intent.action == ACTION_REFRESH) {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, TodayChecklistWidgetProvider::class.java)
+            val ids = appWidgetManager.getAppWidgetIds(component)
+            onUpdate(context, appWidgetManager, ids)
+            WidgetDataStore.notifyAllWidgets(context)
         }
     }
 
@@ -79,6 +87,17 @@ class TodayChecklistWidgetProvider : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.btn_checklist_widget_settings, configPendingIntent)
+
+        val refreshIntent = Intent(context, TodayChecklistWidgetProvider::class.java).apply {
+            action = ACTION_REFRESH
+        }
+        val refreshPendingIntent = PendingIntent.getBroadcast(
+            context,
+            104,
+            refreshIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        views.setOnClickPendingIntent(R.id.btn_checklist_widget_refresh, refreshPendingIntent)
 
         // Template for item checkbox toggle
         val toggleIntent = Intent(context, TodayChecklistWidgetProvider::class.java).apply {
