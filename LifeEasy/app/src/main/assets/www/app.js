@@ -325,7 +325,24 @@ async function executeSupabaseOperation(endpoint, payload) {
         case 'add_counter.php': table = 'counters'; data = { name: payload.name, value: payload.value, step: payload.step, color: payload.color, last_updated: payload.lastUpdated || new Date().toISOString(), history: payload.history || null }; break;
         case 'update_counter.php': table = 'counters'; data = { value: payload.value, last_updated: payload.lastUpdated || new Date().toISOString(), history: payload.history || null }; break;
         case 'delete_counter.php': table = 'counters'; break;
-        case 'add_money.php': case 'update_money.php': case 'delete_money.php': table = 'money'; if (endpoint === 'add_money.php') { data = { person: payload.person, amount: payload.amount, type: payload.type, note: payload.note, created_at: payload.created_at || payload.date || new Date().toISOString(), due: (payload.due && payload.due.trim() !== '') ? payload.due : null, reminder: payload.reminder || 'none', custom_reminder_time: payload.customReminderTime || null }; } else if (endpoint === 'update_money.php') data = { settled: true }; break;
+        case 'add_money.php': case 'update_money.php': case 'delete_money.php': {
+            table = 'money';
+            if (endpoint === 'add_money.php' || endpoint === 'update_money.php') {
+                const d = {};
+                if (payload.person !== undefined) d.person = payload.person;
+                if (payload.amount !== undefined) d.amount = payload.amount;
+                if (payload.type !== undefined) d.type = payload.type;
+                if (payload.note !== undefined) d.note = payload.note;
+                if (payload.settled !== undefined) d.settled = payload.settled;
+                if (payload.created_at !== undefined) d.created_at = payload.created_at;
+                if (payload.date !== undefined) d.created_at = payload.date;
+                if (payload.due !== undefined) d.due = (payload.due && payload.due.trim() !== '') ? payload.due : null;
+                if (payload.reminder !== undefined) d.reminder = payload.reminder;
+                if (payload.customReminderTime !== undefined) d.custom_reminder_time = payload.customReminderTime;
+                data = d;
+            }
+            break;
+        }
         case 'add_alarm.php': case 'update_alarm.php': case 'delete_alarm.php': table = 'alarms'; if (endpoint === 'update_alarm.php') data = { enabled: payload.enabled }; break;
         case 'add_roadmap.php': case 'delete_roadmap.php': table = 'roadmaps'; if (endpoint === 'add_roadmap.php') { data = { title: payload.title, desc: payload.desc, category: payload.category, target: (payload.target && payload.target.trim() !== '') ? payload.target : null, color: payload.color }; } break;
         case 'add_step.php': table = 'steps'; data = { title: payload.title, desc: payload.desc, date: (payload.date && payload.date.trim() !== '') ? payload.date : null, order: payload.order, completed: payload.completed || false, roadmap_id: payload.roadmapId }; break;
@@ -375,8 +392,20 @@ async function executeSupabaseOperation(endpoint, payload) {
         }
         case 'add_account.php': table = 'accounts'; data = { name: payload.name, balance: payload.balance || 0 }; break;
         case 'delete_account.php': table = 'accounts'; break;
-        case 'add_expense.php': table = 'expenses'; data = { amount: payload.amount, category: payload.category, note: payload.note || '', date: payload.date, time: payload.time, account_id: payload.accountId }; break;
-        case 'delete_expense.php': table = 'expenses'; break;
+        case 'add_expense.php': case 'update_expense.php': case 'delete_expense.php': {
+            table = 'expenses';
+            if (endpoint === 'add_expense.php' || endpoint === 'update_expense.php') {
+                const d = {};
+                if (payload.amount !== undefined) d.amount = payload.amount;
+                if (payload.category !== undefined) d.category = payload.category;
+                if (payload.note !== undefined) d.note = payload.note || '';
+                if (payload.date !== undefined) d.date = payload.date;
+                if (payload.time !== undefined) d.time = payload.time;
+                if (payload.accountId !== undefined) d.account_id = payload.accountId;
+                data = d;
+            }
+            break;
+        }
         case 'add_note.php':
             table = 'notes';
             data = { title: payload.title || '', body: payload.body || '', checklist: payload.checklist || null, tags: payload.tags || null, color: payload.color || null, pinned: payload.pinned || false, archived: payload.archived || false, trashed: payload.trashed || false, updated_at: payload.updatedAt || new Date().toISOString(), is_whiteboard: payload.isWhiteboard || false, wb_data: payload.wbData || null };
@@ -875,7 +904,7 @@ function navTo(screen) {
     if (screen === 'attendance') { STATE.attSelectedDate = fmtDate(new Date()); attCurrentDate = new Date(); renderAttCalendar(); renderAttendance(); }
 
     const fab = document.querySelector('.fab');
-    if (fab) fab.style.display = (screen === 'vault' || screen === 'expenses' || screen === 'notes' || screen.startsWith('settings') || screen === 'standby') ? 'none' : 'flex';
+    if (fab) fab.style.display = (screen === 'vault' || screen.startsWith('settings') || screen === 'standby') ? 'none' : 'flex';
     if (screen === 'settings' && typeof renderSettingsSyncQueue === 'function') renderSettingsSyncQueue();
 }
 
@@ -969,11 +998,23 @@ function handleFabClick() {
     else if (currentScreen === 'academic') openAcademicModal();
     else if (currentScreen === 'notes') openNoteModal();
     else if (currentScreen === 'expenses') openTransactionModal();
+    else if (currentScreen === 'guitar') openGuitarModal();
     else if (currentScreen === 'sleep') openSleepModal();
     else if (currentScreen === 'vault') document.getElementById('fileInput')?.click();
     else if (currentScreen === 'links') openLinkModal();
     else openAiAssistantModal();
 }
+
+function openModalByName(modalName) {
+    if (modalName === 'taskModal') openTaskModal();
+    else if (modalName === 'transactionModal') openTransactionModal();
+    else if (modalName === 'plannerModal') openPlannerModal();
+    else if (modalName === 'counterModal') openCounterModal();
+    else if (modalName === 'noteModal') openNoteModal();
+    else if (modalName === 'linkModal') openLinkModal();
+    else if (modalName === 'guitarModal') openGuitarModal();
+}
+window.openModalByName = openModalByName;
 
 function openAiAssistantModal() {
     resetAiAssistant();
@@ -4747,6 +4788,8 @@ function renderCounters() {
 // ============================================================
 // MONEY
 // ============================================================
+let editingMoneyId = null;
+
 function getMoneyCreatedDate(m) {
     if (m.created_at) return m.created_at.split('T')[0];
     if (m.createdDate) return m.createdDate.split('T')[0];
@@ -4763,11 +4806,40 @@ function saveMoney() {
     const amount = parseFloat(document.getElementById('moneyAmount').value);
     if (!person || !amount) return toast('Fill required fields');
     const createdDate = document.getElementById('moneyCreatedDate')?.value || fmtDate(new Date());
-    const mData = { person, amount, type: document.getElementById('moneyType').value, note: document.getElementById('moneyNote').value, created_at: createdDate, date: createdDate, due: document.getElementById('moneyDue').value, reminder: persistReminderValue(document.getElementById('moneyReminderOpt')?.value || 'none', document.getElementById('moneyCustomPicker')?.value || '') };
-    const tempId = Date.now(); mData.id = tempId; mData.settled = false; STATE.money.push(mData);
-
+    const type = document.getElementById('moneyType').value;
+    const note = document.getElementById('moneyNote').value;
+    const due = document.getElementById('moneyDue').value;
     const remOpt = document.getElementById('moneyReminderOpt')?.value || 'none';
     const customVal = document.getElementById('moneyCustomPicker')?.value || '';
+    const reminder = persistReminderValue(remOpt, customVal);
+
+    if (editingMoneyId !== null) {
+        const m = STATE.money.find(x => x.id === editingMoneyId);
+        if (m) {
+            m.person = person;
+            m.amount = amount;
+            m.type = type;
+            m.note = note;
+            m.created_at = createdDate;
+            m.date = createdDate;
+            m.due = due;
+            m.reminder = reminder;
+            const triggerAtMillis = calculateReminderTimestamp(remOpt, due, '09:00', customVal);
+            scheduleItemNotification(`money_${m.id}`, "Money Record Reminder 💰", `${person} - ${note || 'Money Record'}`, triggerAtMillis);
+            renderMoney();
+            renderDashboard();
+            closeModal('moneyModal');
+            save();
+            toast('Record updated 💰');
+            ofetch('update_money.php', { id: m.id, person, amount, type, note, date: createdDate, due, reminder, customReminderTime: customVal });
+        }
+        editingMoneyId = null;
+        return;
+    }
+
+    const mData = { person, amount, type, note, created_at: createdDate, date: createdDate, due, reminder };
+    const tempId = Date.now(); mData.id = tempId; mData.settled = false; STATE.money.push(mData);
+
     const triggerAtMillis = calculateReminderTimestamp(remOpt, mData.due, '09:00', customVal);
     scheduleItemNotification(`money_${tempId}`, "Money Record Reminder 💰", `${person} - ${mData.note || 'Money Record'}`, triggerAtMillis);
 
@@ -4776,9 +4848,55 @@ function saveMoney() {
 }
 function settleMoney(e, id) { if (e) e.stopPropagation(); const m = STATE.money.find(x => x.id === id); if (!m) return; m.settled = true; scheduleItemNotification(`money_${id}`, null, null, null); renderMoney(); save(); toast('Settled ✓'); ofetch('update_money.php', { id }); }
 function deleteMoney(e, id) { if (e) e.stopPropagation(); if (!confirm('Are you sure you want to delete this money record?')) return; STATE.money = STATE.money.filter(x => x.id !== id); scheduleItemNotification(`money_${id}`, null, null, null); renderMoney(); save(); toast('Deleted 🗑️'); ofetch('delete_money.php', { id }); }
-function openMoneyModal() { document.getElementById('moneyPerson').value = ''; document.getElementById('moneyAmount').value = ''; document.getElementById('moneyNote').value = ''; if (document.getElementById('moneyCreatedDate')) document.getElementById('moneyCreatedDate').value = fmtDate(new Date()); document.getElementById('moneyDue').value = ''; document.getElementById('moneyModal').classList.add('open'); }
+
+function openMoneyModal() {
+    editingMoneyId = null;
+    const titleEl = document.querySelector('#moneyModal .modal-title');
+    if (titleEl) titleEl.textContent = 'Add Record';
+    document.getElementById('moneyPerson').value = '';
+    document.getElementById('moneyAmount').value = '';
+    document.getElementById('moneyType').value = 'lent';
+    document.getElementById('moneyNote').value = '';
+    if (document.getElementById('moneyCreatedDate')) document.getElementById('moneyCreatedDate').value = fmtDate(new Date());
+    document.getElementById('moneyDue').value = '';
+    if (document.getElementById('moneyReminderOpt')) document.getElementById('moneyReminderOpt').value = 'none';
+    if (document.getElementById('moneyCustomPicker')) document.getElementById('moneyCustomPicker').value = '';
+    if (document.getElementById('moneyCustomPickerRow')) document.getElementById('moneyCustomPickerRow').style.display = 'none';
+    document.getElementById('moneyModal').classList.add('open');
+}
+
+function editMoney(e, id) {
+    if (e) e.stopPropagation();
+    const m = STATE.money.find(x => x.id === id);
+    if (!m) return;
+    editingMoneyId = id;
+    const titleEl = document.querySelector('#moneyModal .modal-title');
+    if (titleEl) titleEl.textContent = 'Edit Record';
+    document.getElementById('moneyPerson').value = m.person || '';
+    document.getElementById('moneyAmount').value = m.amount || '';
+    document.getElementById('moneyType').value = m.type || 'lent';
+    document.getElementById('moneyNote').value = m.note || '';
+    const createdStr = getMoneyCreatedDate(m);
+    if (document.getElementById('moneyCreatedDate')) {
+        document.getElementById('moneyCreatedDate').value = createdStr || fmtDate(new Date());
+    }
+    document.getElementById('moneyDue').value = m.due || '';
+    if (document.getElementById('moneyReminderOpt')) {
+        const rem = m.reminder || 'none';
+        if (['none', 'date_9am', '1day_before_9am', '1week_before_9am'].includes(rem)) {
+            document.getElementById('moneyReminderOpt').value = rem;
+            if (document.getElementById('moneyCustomPickerRow')) document.getElementById('moneyCustomPickerRow').style.display = 'none';
+        } else {
+            document.getElementById('moneyReminderOpt').value = 'custom';
+            if (document.getElementById('moneyCustomPicker')) document.getElementById('moneyCustomPicker').value = rem;
+            if (document.getElementById('moneyCustomPickerRow')) document.getElementById('moneyCustomPickerRow').style.display = 'block';
+        }
+    }
+    document.getElementById('moneyModal').classList.add('open');
+}
+
 function setMoneyFilter(f, el) { STATE.moneyFilter = f; document.querySelectorAll('#screen-money .filter-tab').forEach(t => t.classList.remove('active')); el.classList.add('active'); renderMoney(); }
-function renderMoney() { const filter = STATE.moneyFilter || 'pending'; const tabs = document.querySelectorAll('#screen-money .filter-tab'); tabs.forEach(t => { const onclick = t.getAttribute('onclick') || ''; if (onclick.includes(`'${filter}'`)) t.classList.add('active'); else t.classList.remove('active'); }); let records = [...STATE.money]; if (filter === 'lent') records = records.filter(m => m.type === 'lent'); else if (filter === 'borrowed') records = records.filter(m => m.type === 'borrowed'); else if (filter === 'pending') records = records.filter(m => !m.settled); else if (filter === 'settled') records = records.filter(m => m.settled); const lentTotal = STATE.money.filter(m => m.type === 'lent' && !m.settled).reduce((s, m) => s + parseFloat(m.amount || 0), 0); const owedTotal = STATE.money.filter(m => m.type === 'borrowed' && !m.settled).reduce((s, m) => s + parseFloat(m.amount || 0), 0); document.getElementById('totalLent').textContent = Math.round(lentTotal); document.getElementById('totalOwed').textContent = Math.round(owedTotal); const el = document.getElementById('moneyList'); if (records.length === 0) return el.innerHTML = '<div class="empty-state"><div class="empty-icon">💰</div><p>No records found</p></div>'; el.innerHTML = records.map(m => { const amtVal = Math.round(parseFloat(m.amount) || 0); const createdStr = getMoneyCreatedDate(m); const createdFormatted = createdStr ? fmtDisplay(createdStr) : ''; const noteText = m.note ? m.note : (m.type === 'lent' ? 'You lent' : 'You borrowed'); const createdPrefix = createdFormatted ? `📅 ${createdFormatted} · ` : ''; const dueFormatted = m.due ? ' · Due ' + fmtDisplay(m.due) : ''; return `<div class="money-item ${m.settled ? 'money-settled' : ''}"><div class="money-avatar ${m.type}">${m.person[0].toUpperCase()}</div><div class="money-info"><div class="money-name">${m.person} ${m.settled ? '<span class="pill pill-green" style="font-size:9px">Settled</span>' : ''}</div><div class="money-note">${createdPrefix}${noteText}${dueFormatted}</div></div><div style="text-align:right; min-width:85px; width:85px; flex-shrink:0;"><div class="money-amount ${m.type}">${m.type === 'lent' ? '+' : '-'}${amtVal}</div>${!m.settled ? `<button class="settle-btn" onclick="settleMoney(event, ${m.id})">Settle</button>` : ''}<div onclick="deleteMoney(event, ${m.id})" style="font-size:16px;color:var(--text3);cursor:pointer;margin-top:4px;padding:4px;">🗑️</div></div></div>`; }).join(''); }
+function renderMoney() { const filter = STATE.moneyFilter || 'pending'; const tabs = document.querySelectorAll('#screen-money .filter-tab'); tabs.forEach(t => { const onclick = t.getAttribute('onclick') || ''; if (onclick.includes(`'${filter}'`)) t.classList.add('active'); else t.classList.remove('active'); }); let records = [...STATE.money]; if (filter === 'lent') records = records.filter(m => m.type === 'lent'); else if (filter === 'borrowed') records = records.filter(m => m.type === 'borrowed'); else if (filter === 'pending') records = records.filter(m => !m.settled); else if (filter === 'settled') records = records.filter(m => m.settled); const lentTotal = STATE.money.filter(m => m.type === 'lent' && !m.settled).reduce((s, m) => s + parseFloat(m.amount || 0), 0); const owedTotal = STATE.money.filter(m => m.type === 'borrowed' && !m.settled).reduce((s, m) => s + parseFloat(m.amount || 0), 0); document.getElementById('totalLent').textContent = Math.round(lentTotal); document.getElementById('totalOwed').textContent = Math.round(owedTotal); const el = document.getElementById('moneyList'); if (records.length === 0) return el.innerHTML = '<div class="empty-state"><div class="empty-icon">💰</div><p>No records found</p></div>'; el.innerHTML = records.map(m => { const amtVal = Math.round(parseFloat(m.amount) || 0); const createdStr = getMoneyCreatedDate(m); const createdFormatted = createdStr ? fmtDisplay(createdStr) : ''; const noteText = m.note ? m.note : (m.type === 'lent' ? 'You lent' : 'You borrowed'); const createdPrefix = createdFormatted ? `📅 ${createdFormatted} · ` : ''; const dueFormatted = m.due ? ' · Due ' + fmtDisplay(m.due) : ''; return `<div class="money-item ${m.settled ? 'money-settled' : ''}"><div class="money-avatar ${m.type}">${m.person[0].toUpperCase()}</div><div class="money-info"><div class="money-name">${escapeHtml(m.person)} ${m.settled ? '<span class="pill pill-green" style="font-size:9px">Settled</span>' : ''}</div><div class="money-note">${createdPrefix}${escapeHtml(noteText)}${dueFormatted}</div></div><div style="text-align:right; min-width:85px; width:85px; flex-shrink:0;"><div class="money-amount ${m.type}">${m.type === 'lent' ? '+' : '-'}${amtVal}</div>${!m.settled ? `<button class="settle-btn" onclick="settleMoney(event, ${m.id})">Settle</button>` : ''}<div style="display:flex; justify-content:flex-end; gap:6px; margin-top:4px;"><span onclick="editMoney(event, ${m.id})" style="font-size:15px;color:var(--text2);cursor:pointer;padding:2px;" title="Edit">✏️</span><span onclick="deleteMoney(event, ${m.id})" style="font-size:15px;color:var(--text3);cursor:pointer;padding:2px;" title="Delete">🗑️</span></div></div></div>`; }).join(''); }
 
 // ============================================================
 // ALARMS
@@ -5133,7 +5251,34 @@ function renderAcademic() {
 // EXPENSES
 // ============================================================
 function getAccountBalance(accountId) { const acc = STATE.accounts.find(a => a.id == accountId); const opening = parseFloat(acc ? acc.balance : 0) || 0; const txSum = STATE.expenses.filter(e => e.accountId == accountId).reduce((s, e) => s - (parseFloat(e.amount) || 0), 0); return opening + txSum; }
-function renderExpenses() { if (!STATE.activeAccountId) { const mv = document.getElementById('expensesMainView'); const dv = document.getElementById('transactionDetailView'); if (mv) mv.style.display = 'block'; if (dv) dv.style.display = 'none'; } const el = document.getElementById('accountDisplay'); if (!el) return; if (!STATE.accounts || STATE.accounts.length === 0) { el.innerHTML = `<div class="empty-state" style="grid-column:span 2"><div class="empty-icon">💳</div><p>No accounts yet.<br>Tap <strong>+ Account</strong> to create one.</p></div>`; return; } el.innerHTML = STATE.accounts.map(acc => { const txCount = STATE.expenses.filter(e => e.accountId == acc.id).length; const bal = getAccountBalance(acc.id); return `<div onclick="openAccountDetail(${acc.id})" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;cursor:pointer;transition:all 0.2s;min-width:0;"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Account</div><div style="font-family:'Syne',sans-serif;font-size:18px;font-weight:700;margin-bottom:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(acc.name)}</div><div style="font-family:'Syne',sans-serif;font-size:26px;font-weight:800;color:${bal >= 0 ? 'var(--accent2)' : 'var(--red)'};">${bal >= 0 ? '' : '-'}${Math.abs(Math.round(bal))}</div><div style="font-size:10px;color:var(--text3);margin-top:8px;">${txCount} transaction${txCount !== 1 ? 's' : ''}</div></div>`; }).join(''); }
+function renderExpenses() {
+    if (!STATE.activeAccountId) {
+        const mv = document.getElementById('expensesMainView');
+        const dv = document.getElementById('transactionDetailView');
+        if (mv) mv.style.display = 'block';
+        if (dv) dv.style.display = 'none';
+    }
+    const el = document.getElementById('accountDisplay');
+    if (!el) return;
+    if (!STATE.accounts || STATE.accounts.length === 0) {
+        el.innerHTML = `<div class="empty-state" style="grid-column:span 2"><div class="empty-icon">💳</div><p>No accounts yet.<br>Tap <strong>+ Account</strong> to create one.</p></div>`;
+        return;
+    }
+    const q = (document.getElementById('accountSearchInput')?.value || '').toLowerCase().trim();
+    let accountsList = STATE.accounts;
+    if (q) {
+        accountsList = accountsList.filter(acc => (acc.name || '').toLowerCase().includes(q));
+    }
+    if (accountsList.length === 0) {
+        el.innerHTML = `<div class="empty-state" style="grid-column:span 2"><div class="empty-icon">💳</div><p>No matching accounts found.</p></div>`;
+        return;
+    }
+    el.innerHTML = accountsList.map(acc => {
+        const txCount = STATE.expenses.filter(e => e.accountId == acc.id).length;
+        const bal = getAccountBalance(acc.id);
+        return `<div onclick="openAccountDetail(${acc.id})" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;cursor:pointer;transition:all 0.2s;min-width:0;"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Account</div><div style="font-family:'Syne',sans-serif;font-size:18px;font-weight:700;margin-bottom:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(acc.name)}</div><div style="font-family:'Syne',sans-serif;font-size:26px;font-weight:800;color:${bal >= 0 ? 'var(--accent2)' : 'var(--red)'};">${bal >= 0 ? '' : '-'}${Math.abs(Math.round(bal))}</div><div style="font-size:10px;color:var(--text3);margin-top:8px;">${txCount} transaction${txCount !== 1 ? 's' : ''}</div></div>`;
+    }).join('');
+}
 function openAccountModal() { const m = document.getElementById('accountModal'); if (!m) return; document.getElementById('accountName').value = ''; document.getElementById('accountInitial').value = '0'; m.classList.add('open'); }
 function saveAccount() {
     const name = document.getElementById('accountName').value.trim();
@@ -5154,14 +5299,349 @@ function saveAccount() {
     });
 } // <--- THIS WAS THE FATAL MISSING BRACKET
 
-function openAccountDetail(id) { STATE.activeAccountId = id; const acc = STATE.accounts.find(a => a.id == id); if (!acc) return; document.getElementById('expensesMainView').style.display = 'none'; document.getElementById('transactionDetailView').style.display = 'block'; document.getElementById('accountNameTitle').innerHTML = `${escapeHtml(acc.name)} <span onclick="deleteAccount(${acc.id})" style="font-size:16px;cursor:pointer;color:var(--red);margin-left:12px;padding:4px;" title="Delete Account">🗑️</span>`; renderTransactions(id); }
-function hideTransactionDetail() { STATE.activeAccountId = null; document.getElementById('transactionDetailView').style.display = 'none'; document.getElementById('expensesMainView').style.display = 'block'; renderExpenses(); } function openTransactionModal() { const acc = STATE.accounts.find(a => a.id == STATE.activeAccountId); if (navigator.onLine && acc && acc.pendingSync) return toast('⏳ Waiting for cloud sync. Try again in a second!'); const m = document.getElementById('transactionModal'); if (!m) return toast('Modal not found!'); document.getElementById('transAmount').value = ''; document.getElementById('transNote').value = ''; document.getElementById('transCategory').value = 'Food'; m.classList.add('open'); }
+let activeExpenseCategoryFilter = 'all';
+let activeExpenseSort = 'date-desc';
+
+function filterExpenseCategory(cat, accountId) {
+    if (activeExpenseCategoryFilter === cat) {
+        activeExpenseCategoryFilter = 'all';
+    } else {
+        activeExpenseCategoryFilter = cat;
+    }
+    renderTransactions(accountId);
+}
+
+function setExpenseSort(sortVal, accountId) {
+    activeExpenseSort = sortVal;
+    renderTransactions(accountId);
+}
+
+function hideTransactionDetail() {
+    const txDetail = document.getElementById('transactionDetailView');
+    const expMain = document.getElementById('expensesMainView');
+    if (txDetail) txDetail.style.display = 'none';
+    if (expMain) expMain.style.display = 'block';
+    STATE.activeAccountId = null;
+    const searchEl = document.getElementById('expenseSearchInput');
+    if (searchEl) searchEl.value = '';
+    if (typeof renderExpenses === 'function') renderExpenses();
+}
+
+function openAccountDetail(id) {
+    STATE.activeAccountId = id;
+    activeExpenseCategoryFilter = 'all';
+    activeExpenseSort = 'date-desc';
+    const acc = STATE.accounts.find(a => a.id == id);
+    if (!acc) return;
+    document.getElementById('expensesMainView').style.display = 'none';
+    document.getElementById('transactionDetailView').style.display = 'block';
+    document.getElementById('accountNameTitle').innerHTML = `${escapeHtml(acc.name)} <span onclick="deleteAccount(${acc.id})" style="font-size:16px;cursor:pointer;color:var(--red);margin-left:12px;padding:4px;" title="Delete Account">🗑️</span>`;
+    const searchEl = document.getElementById('expenseSearchInput');
+    if (searchEl) searchEl.value = '';
+    const sortEl = document.getElementById('expenseSortSelect');
+    if (sortEl) sortEl.value = 'date-desc';
+    renderTransactions(id);
+}
+
+let editingExpenseId = null;
+
+function openTransactionModal() {
+    if (!STATE.accounts || STATE.accounts.length === 0) {
+        toast('No accounts found. Please create an account first!');
+        openAccountModal();
+        return;
+    }
+
+    editingExpenseId = null;
+    const titleEl = document.querySelector('#transactionModal .modal-title');
+    if (titleEl) titleEl.textContent = 'Add Expense';
+
+    const selEl = document.getElementById('transAccountSelect');
+    if (selEl) {
+        let options = '';
+        STATE.accounts.forEach(acc => {
+            const isSelected = STATE.activeAccountId ? (acc.id == STATE.activeAccountId) : (acc.id == (STATE.dashConfig.accountId || STATE.accounts[0]?.id));
+            options += `<option value="${acc.id}" ${isSelected ? 'selected' : ''}>${escapeHtml(acc.name)}</option>`;
+        });
+        selEl.innerHTML = options;
+    }
+
+    const m = document.getElementById('transactionModal');
+    if (!m) return toast('Modal not found!');
+    document.getElementById('transAmount').value = '';
+    document.getElementById('transNote').value = '';
+    document.getElementById('transCategory').value = 'Food';
+    m.classList.add('open');
+}
+
+function editExpense(id) {
+    const exp = STATE.expenses.find(e => e.id == id);
+    if (!exp) return toast('Expense entry not found');
+    editingExpenseId = id;
+
+    const titleEl = document.querySelector('#transactionModal .modal-title');
+    if (titleEl) titleEl.textContent = 'Edit Expense';
+
+    const selEl = document.getElementById('transAccountSelect');
+    if (selEl) {
+        let options = '';
+        STATE.accounts.forEach(acc => {
+            const isSelected = (acc.id == exp.accountId);
+            options += `<option value="${acc.id}" ${isSelected ? 'selected' : ''}>${escapeHtml(acc.name)}</option>`;
+        });
+        selEl.innerHTML = options;
+    }
+
+    const m = document.getElementById('transactionModal');
+    if (!m) return toast('Modal not found!');
+
+    document.getElementById('transAmount').value = Math.abs(parseFloat(exp.amount) || 0);
+    document.getElementById('transNote').value = exp.note || '';
+
+    const catSelect = document.getElementById('transCategory');
+    if (catSelect) {
+        let found = false;
+        for (let i = 0; i < catSelect.options.length; i++) {
+            if (catSelect.options[i].value === exp.category) {
+                catSelect.selectedIndex = i;
+                found = true;
+                break;
+            }
+        }
+        if (!found && exp.category) {
+            const opt = document.createElement('option');
+            opt.value = exp.category;
+            opt.textContent = exp.category;
+            catSelect.appendChild(opt);
+            catSelect.value = exp.category;
+        }
+    }
+    m.classList.add('open');
+}
+
 function openAddFundModal() { const acc = STATE.accounts.find(a => a.id == STATE.activeAccountId); if (navigator.onLine && acc && acc.pendingSync) return toast('⏳ Waiting for cloud sync. Try again in a second!'); const m = document.getElementById('addFundModal'); if (!m) return toast('Fund modal not found!'); document.getElementById('fundAmount').value = ''; document.getElementById('fundNote').value = ''; m.classList.add('open'); }
 function saveAddFund() { const amount = parseFloat(document.getElementById('fundAmount').value); const note = document.getElementById('fundNote').value.trim(); const accountId = STATE.activeAccountId; if (!amount || amount <= 0) return toast('Enter a valid amount'); if (!accountId) return toast('No account selected'); const now = new Date(); const dateStr = fmtDate(now); const timeStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0'); const storedAmount = -Math.abs(amount); const tempId = Date.now(); const expenseData = { id: tempId, accountId, amount: storedAmount, category: 'Deposit', note: note || 'Added Funds', date: dateStr, time: timeStr }; STATE.expenses.push(expenseData); save(); renderTransactions(accountId); renderExpenses(); renderDashboard(); closeModal('addFundModal'); toast('Funds added! 💰'); ofetch('add_expense.php', expenseData, d => { const exp = STATE.expenses.find(e => e.id === tempId); if (exp) { exp.id = Number(d.id); save(); renderTransactions(accountId); } }); }
-function saveTransaction() { const amount = parseFloat(document.getElementById('transAmount').value); const category = document.getElementById('transCategory').value; const note = document.getElementById('transNote').value.trim(); const accountId = STATE.activeAccountId; if (!amount || amount <= 0) return toast('Enter a valid amount'); if (!accountId) return toast('No account selected'); const now = new Date(); const dateStr = fmtDate(now); const timeStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0'); const tempId = Date.now(); const expenseData = { id: tempId, accountId, amount, category, note, date: dateStr, time: timeStr }; STATE.expenses.push(expenseData); save(); renderTransactions(accountId); renderExpenses(); renderDashboard(); closeModal('transactionModal'); toast('Saved! ✅'); ofetch('add_expense.php', expenseData, d => { const exp = STATE.expenses.find(e => e.id === tempId); if (exp) { exp.id = Number(d.id); save(); renderTransactions(accountId); } }); }
+
+function saveTransaction() {
+    const amount = parseFloat(document.getElementById('transAmount').value);
+    const category = document.getElementById('transCategory').value;
+    const note = document.getElementById('transNote').value.trim();
+
+    const selAccount = document.getElementById('transAccountSelect')?.value;
+    const accountId = selAccount ? parseInt(selAccount) : STATE.activeAccountId;
+
+    if (!amount || amount <= 0) return toast('Enter a valid amount');
+    if (!accountId) return toast('Please select or create an account first!');
+
+    if (editingExpenseId !== null) {
+        const exp = STATE.expenses.find(e => e.id == editingExpenseId);
+        if (exp) {
+            const isIncome = parseFloat(exp.amount) < 0 || exp.category === 'Deposit';
+            exp.amount = isIncome ? -Math.abs(amount) : Math.abs(amount);
+            exp.category = category;
+            exp.note = note;
+            exp.accountId = accountId;
+
+            save();
+            if (STATE.activeAccountId) renderTransactions(STATE.activeAccountId);
+            renderExpenses();
+            renderDashboard();
+            closeModal('transactionModal');
+            toast('Transaction updated! ✅');
+            ofetch('update_expense.php', exp);
+        }
+        editingExpenseId = null;
+        return;
+    }
+
+    const now = new Date();
+    const dateStr = fmtDate(now);
+    const timeStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
+    const tempId = Date.now();
+    const expenseData = { id: tempId, accountId, amount, category, note, date: dateStr, time: timeStr };
+
+    STATE.expenses.push(expenseData);
+    save();
+    if (STATE.activeAccountId) renderTransactions(STATE.activeAccountId);
+    renderExpenses();
+    renderDashboard();
+    closeModal('transactionModal');
+    toast('Saved! ✅');
+    ofetch('add_expense.php', expenseData, d => {
+        const exp = STATE.expenses.find(e => e.id === tempId);
+        if (exp) {
+            exp.id = Number(d.id);
+            save();
+            if (STATE.activeAccountId) renderTransactions(STATE.activeAccountId);
+        }
+    });
+}
 function deleteExpense(btn) { const expenseId = btn.getAttribute('data-expense-id'); const accountId = btn.getAttribute('data-account-id'); if (!expenseId || expenseId === 'undefined') return toast('Cannot delete: missing ID.'); if (!confirm('Delete this transaction?')) return; STATE.expenses = STATE.expenses.filter(ex => ex.id != expenseId); renderTransactions(accountId); renderExpenses(); renderDashboard(); save(); toast('Transaction deleted 🗑️'); ofetch('delete_expense.php', { id: expenseId }); }
 function deleteAccount(id) { if (!confirm('Delete this account and all its transactions? This cannot be undone.')) return; STATE.accounts = STATE.accounts.filter(a => a.id != id); STATE.expenses = STATE.expenses.filter(e => e.accountId != id); renderExpenses(); hideTransactionDetail(); renderDashboard(); save(); toast('Account deleted 🗑️'); ofetch('delete_account.php', { id }); }
-function renderTransactions(accountId) { const list = document.getElementById('transactionList'); if (!list) return; const acc = STATE.accounts.find(a => a.id == accountId); const trans = STATE.expenses.filter(e => e.accountId == accountId).sort((a, b) => { const da = new Date((a.date || '1970-01-01') + 'T' + (a.time || '00:00:00')); const db = new Date((b.date || '1970-01-01') + 'T' + (b.time || '00:00:00')); const diff = db - da; if (diff !== 0) return diff; const idxA = STATE.expenses.indexOf(a); const idxB = STATE.expenses.indexOf(b); if (idxA !== -1 && idxB !== -1 && idxA !== idxB) { return idxB - idxA; } return (Number(b.id) || 0) - (Number(a.id) || 0); }); const expensesOnly = trans.filter(t => parseFloat(t.amount) > 0); const totalSpent = expensesOnly.reduce((s, t) => s + parseFloat(t.amount || 0), 0); const bal = getAccountBalance(accountId); const categoryIcons = { 'Food': '🍔', 'Transport': '🚗', 'Rent': '🏠', 'Shopping': '🛍️', 'Health': '💊', 'Entertainment': '🎮', 'Education': '📚', 'Utilities': '💡', 'Other': '📌', 'Deposit': '💰' }; const catColors = ['#7c6ef5', '#5de8c1', '#f5a623', '#f5647c', '#64c8f5', '#c87cf5', '#f57c64']; const catTotals = {}; expensesOnly.forEach(t => { catTotals[t.category] = (catTotals[t.category] || 0) + parseFloat(t.amount || 0); }); const catEntries = Object.entries(catTotals).sort((a, b) => b[1] - a[1]); let html = `<div style="background:linear-gradient(135deg,rgba(124,110,245,0.12),rgba(93,232,193,0.06));border:1px solid rgba(124,110,245,0.25);border-radius:var(--radius);padding:20px;margin-bottom:16px;"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">Current Balance</div><div style="font-family:'Syne',sans-serif;font-size:38px;font-weight:800;color:${bal >= 0 ? 'var(--accent2)' : 'var(--red)'};line-height:1;">${bal.toFixed(2)}</div><div style="display:flex;gap:24px;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);"><div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;">Total Spent</div><div style="font-size:18px;font-weight:700;color:var(--red);margin-top:2px;">-${totalSpent.toFixed(2)}</div></div><div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;">Transactions</div><div style="font-size:18px;font-weight:700;color:var(--text);margin-top:2px;">${trans.length}</div></div></div></div>`; if (catEntries.length > 0) { html += `<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:16px;"><div style="font-family:'Syne',sans-serif;font-size:14px;font-weight:700;margin-bottom:14px;">Spending by Category</div>`; catEntries.forEach(([cat, amt], i) => { const pct = totalSpent > 0 ? (amt / totalSpent * 100) : 0; const color = catColors[i % catColors.length]; const icon = categoryIcons[cat] || '📌'; html += `<div style="margin-bottom:10px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><div style="display:flex;align-items:center;gap:6px;font-size:13px;"><span>${icon}</span><span style="font-weight:500;">${escapeHtml(cat)}</span></div><div><span style="font-size:13px;font-weight:700;color:var(--red);">-${parseFloat(amt).toFixed(2)}</span><span style="font-size:10px;color:var(--text3);margin-left:6px;">${pct.toFixed(0)}%</span></div></div><div style="height:6px;background:var(--surface3);border-radius:3px;overflow:hidden;"><div style="height:100%;width:${pct}%;background:${color};border-radius:3px;transition:width 0.5s;"></div></div></div>`; }); html += `</div>`; } if (trans.length === 0) { html += `<div class="empty-state"><div class="empty-icon">💸</div><p>No expenses yet.<br>Tap + Expense to add one.</p></div>`; } else { const groups = {}; trans.forEach(t => { const d = t.date || 'Unknown'; if (!groups[d]) groups[d] = []; groups[d].push(t); }); const todayStr = fmtDate(new Date()); Object.keys(groups).sort((a, b) => new Date(b) - new Date(a)).forEach(date => { const dayTotal = groups[date].filter(t => t.amount > 0).reduce((s, t) => s + parseFloat(t.amount || 0), 0); let displayDate; try { displayDate = date === todayStr ? 'Today' : new Date(date + 'T00:00:00').toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' }); } catch (e) { displayDate = date; } html += `<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:1px;margin:16px 0 8px;padding:0 4px;"><span>${displayDate}</span><span style="color:var(--red);">-${dayTotal.toFixed(2)}</span></div>`; groups[date].forEach(t => { const isIncome = parseFloat(t.amount) < 0; const displayAmt = Math.abs(parseFloat(t.amount)).toFixed(2); const amtSign = isIncome ? '+' : '-'; const amtColor = isIncome ? 'var(--green)' : 'var(--red)'; const icon = isIncome ? '💰' : (categoryIcons[t.category] || '📌'); let timeDisplay = ''; if (t.time) { const [h, m] = t.time.split(':').map(Number); const ampm = h >= 12 ? 'PM' : 'AM'; const dh = h > 12 ? h - 12 : h === 0 ? 12 : h; timeDisplay = `${dh}:${String(m).padStart(2, '0')} ${ampm}`; } html += `<div style="display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:8px;"><div style="width:44px;height:44px;border-radius:12px;background:${isIncome ? 'rgba(93,232,193,0.1)' : 'rgba(245,100,124,0.1)'};flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px;">${icon}</div><div style="flex:1;min-width:0;"><div style="font-size:14px;font-weight:600;">${escapeHtml(t.category)}</div><div style="font-size:11px;color:var(--text2);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(t.note || 'No note')}</div>${timeDisplay ? `<div style="font-size:10px;color:var(--text3);margin-top:3px;">🕐 ${timeDisplay}</div>` : ''}</div><div style="text-align:right;flex-shrink:0;"><div style="font-family:'Syne',sans-serif;font-size:16px;font-weight:700;color:${amtColor};">${amtSign}${displayAmt}</div><button data-expense-id="${t.id}" data-account-id="${accountId}" onclick="deleteExpense(this)" style="background:none;border:none;font-size:18px;color:var(--text3);cursor:pointer;margin-top:6px;padding:2px;">🗑</button></div></div>`; }); }); } list.innerHTML = html; }
+
+function renderTransactions(accountId) {
+    const list = document.getElementById('transactionList');
+    if (!list) return;
+    const acc = STATE.accounts.find(a => a.id == accountId);
+    if (!acc) return;
+
+    let trans = STATE.expenses.filter(e => e.accountId == accountId);
+
+    const expensesOnly = trans.filter(t => parseFloat(t.amount) > 0);
+    const totalSpent = expensesOnly.reduce((s, t) => s + parseFloat(t.amount || 0), 0);
+    const bal = getAccountBalance(accountId);
+
+    const categoryIcons = {
+        'Food': '🍔', 'Transport': '🚗', 'Rent': '🏠', 'Shopping': '🛍️',
+        'Health': '💊', 'Entertainment': '🎮', 'Education': '📚',
+        'Utilities': '💡', 'Other': '📌', 'Deposit': '💰'
+    };
+    const catColors = ['#7c6ef5', '#5de8c1', '#f5a623', '#f5647c', '#64c8f5', '#c87cf5', '#f57c64'];
+
+    const catTotals = {};
+    expensesOnly.forEach(t => {
+        catTotals[t.category] = (catTotals[t.category] || 0) + parseFloat(t.amount || 0);
+    });
+    const catEntries = Object.entries(catTotals).sort((a, b) => b[1] - a[1]);
+
+    let html = `<div style="background:linear-gradient(135deg,rgba(124,110,245,0.12),rgba(93,232,193,0.06));border:1px solid rgba(124,110,245,0.25);border-radius:var(--radius);padding:20px;margin-bottom:16px;">
+        <div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">Current Balance</div>
+        <div style="font-family:'Syne',sans-serif;font-size:38px;font-weight:800;color:${bal >= 0 ? 'var(--accent2)' : 'var(--red)'};line-height:1;">${bal.toFixed(2)}</div>
+        <div style="display:flex;gap:24px;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+            <div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;">Total Spent</div><div style="font-size:18px;font-weight:700;color:var(--red);margin-top:2px;">-${totalSpent.toFixed(2)}</div></div>
+            <div><div style="font-size:10px;color:var(--text3);text-transform:uppercase;">Transactions</div><div style="font-size:18px;font-weight:700;color:var(--text);margin-top:2px;">${trans.length}</div></div>
+        </div>
+    </div>`;
+
+    if (catEntries.length > 0) {
+        html += `<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                <div style="font-family:'Syne',sans-serif;font-size:14px;font-weight:700;">Spending by Category</div>
+                <div style="font-size:11px; color:var(--text3);">Tap category to filter</div>
+            </div>`;
+
+        catEntries.forEach(([cat, amt], i) => {
+            const pct = totalSpent > 0 ? (amt / totalSpent * 100) : 0;
+            const color = catColors[i % catColors.length];
+            const icon = categoryIcons[cat] || '📌';
+            const isSelected = activeExpenseCategoryFilter === cat;
+
+            html += `<div onclick="filterExpenseCategory('${escapeHtml(cat)}', ${accountId})" style="margin-bottom:10px; padding:8px 10px; border-radius:8px; cursor:pointer; background:${isSelected ? 'rgba(124,110,245,0.18)' : 'transparent'}; border:${isSelected ? '1px solid var(--accent)' : '1px solid transparent'}; transition:all 0.15s ease;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <div style="display:flex;align-items:center;gap:6px;font-size:13px;">
+                        <span>${icon}</span>
+                        <span style="font-weight:${isSelected ? '700' : '500'}; color:${isSelected ? 'var(--accent2)' : 'var(--text)'};">${escapeHtml(cat)}</span>
+                    </div>
+                    <div>
+                        <span style="font-size:13px;font-weight:700;color:var(--red);">${parseFloat(amt).toFixed(2)}</span>
+                        <span style="font-size:10px;color:var(--text3);margin-left:6px;">${pct.toFixed(0)}%</span>
+                    </div>
+                </div>
+                <div style="height:6px;background:var(--surface3);border-radius:3px;overflow:hidden;">
+                    <div style="height:100%;width:${pct}%;background:${color};border-radius:3px;transition:width 0.5s;"></div>
+                </div>
+            </div>`;
+        });
+        html += `</div>`;
+    }
+
+    const searchVal = document.getElementById('expenseSearchInput')?.value || '';
+
+    if (activeExpenseCategoryFilter !== 'all') {
+        trans = trans.filter(t => t.category === activeExpenseCategoryFilter);
+    }
+
+    const q = searchVal.trim().toLowerCase();
+    if (q) {
+        trans = trans.filter(t =>
+            (t.note || '').toLowerCase().includes(q) ||
+            (t.category || '').toLowerCase().includes(q) ||
+            (t.date || '').includes(q) ||
+            (t.time || '').includes(q) ||
+            (t.amount || '').toString().includes(q)
+        );
+    }
+
+    if (activeExpenseSort === 'date-asc') {
+        trans.sort((a, b) => new Date((a.date || '1970-01-01') + 'T' + (a.time || '00:00:00')) - new Date((b.date || '1970-01-01') + 'T' + (b.time || '00:00:00')));
+    } else if (activeExpenseSort === 'amount-desc') {
+        trans.sort((a, b) => Math.abs(parseFloat(b.amount || 0)) - Math.abs(parseFloat(a.amount || 0)));
+    } else if (activeExpenseSort === 'amount-asc') {
+        trans.sort((a, b) => Math.abs(parseFloat(a.amount || 0)) - Math.abs(parseFloat(b.amount || 0)));
+    } else if (activeExpenseSort === 'category') {
+        trans.sort((a, b) => (a.category || '').localeCompare(b.category || ''));
+    } else {
+        trans.sort((a, b) => new Date((b.date || '1970-01-01') + 'T' + (b.time || '00:00:00')) - new Date((a.date || '1970-01-01') + 'T' + (a.time || '00:00:00')));
+    }
+
+    if (trans.length === 0) {
+        html += `<div class="empty-state"><div class="empty-icon">💸</div><p>No matching expenses found.</p></div>`;
+    } else {
+        if (activeExpenseSort === 'date-desc' || activeExpenseSort === 'date-asc') {
+            const groups = {};
+            trans.forEach(t => {
+                const d = t.date || 'Unknown';
+                if (!groups[d]) groups[d] = [];
+                groups[d].push(t);
+            });
+            const todayStr = fmtDate(new Date());
+            const sortedDates = Object.keys(groups).sort((a, b) => activeExpenseSort === 'date-asc' ? new Date(a) - new Date(b) : new Date(b) - new Date(a));
+
+            sortedDates.forEach(date => {
+                const dayTotal = groups[date].filter(t => t.amount > 0).reduce((s, t) => s + parseFloat(t.amount || 0), 0);
+                let displayDate;
+                try {
+                    displayDate = date === todayStr ? 'Today' : new Date(date + 'T00:00:00').toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' });
+                } catch (e) {
+                    displayDate = date;
+                }
+                html += `<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:1px;margin:16px 0 8px;padding:0 4px;">
+                    <span>${displayDate}</span>
+                    <span style="color:var(--red);">-${dayTotal.toFixed(2)}</span>
+                </div>`;
+                groups[date].forEach(t => {
+                    html += renderSingleTransactionCard(t, accountId, categoryIcons);
+                });
+            });
+        } else {
+            trans.forEach(t => {
+                html += renderSingleTransactionCard(t, accountId, categoryIcons);
+            });
+        }
+    }
+
+    list.innerHTML = html;
+}
+
+function renderSingleTransactionCard(t, accountId, categoryIcons) {
+    const isIncome = parseFloat(t.amount) < 0;
+    const displayAmt = Math.abs(parseFloat(t.amount)).toFixed(2);
+    const amtSign = isIncome ? '+' : '-';
+    const amtColor = isIncome ? 'var(--green)' : 'var(--red)';
+    const icon = isIncome ? '💰' : (categoryIcons[t.category] || '📌');
+    let timeDisplay = '';
+    if (t.time) {
+        const [h, m] = t.time.split(':').map(Number);
+        const ampm = h >= 12 ? 'PM' : 'AM';
+        const dh = h > 12 ? h - 12 : h === 0 ? 12 : h;
+        timeDisplay = `${dh}:${String(m).padStart(2, '0')} ${ampm}`;
+    }
+    return `<div style="display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:8px;">
+        <div style="width:44px;height:44px;border-radius:12px;background:${isIncome ? 'rgba(93,232,193,0.1)' : 'rgba(245,100,124,0.1)'};flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px;">${icon}</div>
+        <div style="flex:1;min-width:0;">
+            <div style="font-size:14px;font-weight:600;">${escapeHtml(t.category)}</div>
+            <div style="font-size:11px;color:var(--text2);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(t.note || 'No note')}</div>
+            ${timeDisplay ? `<div style="font-size:10px;color:var(--text3);margin-top:3px;">🕐 ${timeDisplay} ${t.date ? ' • ' + escapeHtml(t.date) : ''}</div>` : ''}
+        </div>
+        <div style="text-align:right;flex-shrink:0;">
+            <div style="font-family:'Syne',sans-serif;font-size:16px;font-weight:700;color:${amtColor};">${amtSign}${displayAmt}</div>
+            <div style="display:flex; justify-content:flex-end; gap:6px; margin-top:4px;">
+                <button onclick="editExpense(${t.id})" style="background:none;border:none;font-size:16px;color:var(--text2);cursor:pointer;padding:2px;" title="Edit">✏️</button>
+                <button data-expense-id="${t.id}" data-account-id="${accountId}" onclick="deleteExpense(this)" style="background:none;border:none;font-size:16px;color:var(--text3);cursor:pointer;padding:2px;" title="Delete">🗑</button>
+            </div>
+        </div>
+    </div>`;
+}
 
 // ===================== NOTES (Google Keep style) =====================
 const NOTE_COLORS = ['', '#7c6ef5', '#10b981', '#f59e0b', '#f5647c', '#06b6d4', '#c87cf5', '#f57c64', '#3b82f6', '#fb7185', '#34d399', '#fbbf24', '#38bdf8', '#c084fc'];
@@ -9095,7 +9575,7 @@ function initKeyboardEngine() {
 
         if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
             e.preventDefault();
-            const searchBoxes = ['guitarSearch', 'noteSearch', 'linkSearch'];
+            const searchBoxes = ['guitarSearch', 'noteSearch', 'linkSearch', 'expenseSearchInput', 'accountSearchInput'];
             for (const id of searchBoxes) {
                 const box = document.getElementById(id);
                 if (box && box.offsetWidth > 0 && box.offsetHeight > 0) {

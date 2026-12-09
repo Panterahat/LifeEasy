@@ -144,7 +144,7 @@
         <receiver
             android:name=".widgets.AcademicCountdownWidgetProvider"
             android:exported="true"
-            android:label="Upcoming Exams">
+            android:label="Academic">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.example.lifeeasy.widgets.ACTION_REFRESH" />
@@ -157,6 +157,19 @@
         <service
             android:name=".widgets.AcademicRemoteViewsService"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <!-- Quick Add Widget (+Task / +Expense) -->
+        <receiver
+            android:name=".widgets.QuickAddWidgetProvider"
+            android:exported="true"
+            android:label="Quick Add (+Task / +Expense)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_add_info" />
+        </receiver>
 
         <activity
             android:name=".MainActivity"

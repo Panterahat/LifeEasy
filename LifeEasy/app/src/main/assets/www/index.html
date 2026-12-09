@@ -3211,11 +3211,13 @@
 
                     <div class="section-title">Accounts &amp; Expenses</div>
 
-                    <!-- BUG FIX: "+ Account" button was missing from this view -->
-
                     <button class="btn-add" onclick="openAccountModal()">+ Account</button>
 
                 </div>
+
+                <input class="input" id="accountSearchInput" placeholder="🔎 Search accounts..."
+                       style="width:100%;margin-bottom:12px;padding:10px;border-radius:var(--radius-sm)"
+                       oninput="renderExpenses()">
 
                 <div id="accountDisplay" class="stats-grid"></div>
 
@@ -3224,14 +3226,6 @@
             <!-- TRANSACTION DETAIL VIEW (shown after tapping an account) -->
 
             <div id="transactionDetailView" style="display:none;">
-
-                <!--
-
-    BUG FIX: "Back to Accounts" button now calls hideTransactionDetail()
-
-    which correctly swaps the views instead of doing nothing.
-
--->
 
                 <div onclick="hideTransactionDetail()" style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;
 
@@ -3247,8 +3241,6 @@
 
                 <div class="section-header">
 
-                    <!-- Account name + trash icon injected by openAccountDetail() -->
-
                     <div class="section-title" id="accountNameTitle" style="display:flex; align-items:center;">
                         Account</div>
 
@@ -3262,6 +3254,17 @@
 
                     </div>
 
+                </div>
+
+                <div style="display:flex; gap:10px; align-items:center; margin-bottom:16px;">
+                    <input class="input" id="expenseSearchInput" placeholder="🔎 Search transactions..." style="flex:1; padding:10px; border-radius:var(--radius-sm)" oninput="renderTransactions(STATE.activeAccountId)">
+                    <select id="expenseSortSelect" class="input" onchange="setExpenseSort(this.value, STATE.activeAccountId)" style="width:auto; font-size:12px; padding:10px 12px; border-radius:var(--radius-sm)">
+                        <option value="date-desc">Newest First</option>
+                        <option value="date-asc">Oldest First</option>
+                        <option value="amount-desc">Highest Amount</option>
+                        <option value="amount-asc">Lowest Amount</option>
+                        <option value="category">Category A-Z</option>
+                    </select>
                 </div>
 
                 <div id="transactionList"></div>
@@ -4027,6 +4030,10 @@
     <div class="modal">
         <div class="modal-handle"></div>
         <div class="modal-title">Add Expense</div>
+        <div class="form-row" id="transAccountSelectRow">
+            <label class="label">Account *</label>
+            <select class="input" id="transAccountSelect"></select>
+        </div>
         <div class="form-row">
             <label class="label">Amount *</label>
             <input class="input" type="number" id="transAmount" placeholder="0.00" step="0.01">

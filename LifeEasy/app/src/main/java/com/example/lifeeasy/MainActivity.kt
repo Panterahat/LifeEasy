@@ -782,10 +782,12 @@ class MainActivity : AppCompatActivity() {
     private fun handleTargetScreenIntent(intent: Intent?) {
         if (intent == null) return
         val targetScreen = intent.getStringExtra("target_screen")
+        val openModal = intent.getStringExtra("open_modal")
         if (!targetScreen.isNullOrEmpty()) {
             val safeScreen = JSONObject.quote(targetScreen)
+            val safeModal = if (!openModal.isNullOrEmpty()) JSONObject.quote(openModal) else "null"
             webView.postDelayed({
-                evaluateJs("typeof navTo === 'function' && navTo($safeScreen)")
+                evaluateJs("typeof navTo === 'function' && navTo($safeScreen); if ($safeModal !== null && typeof openModalByName === 'function') openModalByName($safeModal);")
             }, 800)
         }
     }

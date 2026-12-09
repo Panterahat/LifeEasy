@@ -17,6 +17,9 @@ class DailyCountersWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_REFRESH = "com.example.lifeeasy.widgets.ACTION_REFRESH"
+        const val ACTION_ADJUST_COUNTER = "com.example.lifeeasy.widgets.ACTION_ADJUST_COUNTER"
+        const val EXTRA_COUNTER_ID = "extra_counter_id"
+        const val EXTRA_DIR = "extra_dir"
     }
 
     override fun onUpdate(
@@ -38,6 +41,12 @@ class DailyCountersWidgetProvider : AppWidgetProvider() {
             val ids = appWidgetManager.getAppWidgetIds(component)
             onUpdate(context, appWidgetManager, ids)
             WidgetDataStore.notifyAllWidgets(context)
+        } else if (intent.action == ACTION_ADJUST_COUNTER) {
+            val counterId = intent.getStringExtra(EXTRA_COUNTER_ID)
+            val dir = intent.getIntExtra(EXTRA_DIR, 1)
+            if (!counterId.isNullOrEmpty()) {
+                WidgetDataStore.adjustCounter(context, counterId, dir)
+            }
         }
     }
 
@@ -51,7 +60,7 @@ class DailyCountersWidgetProvider : AppWidgetProvider() {
         val counters = WidgetDataStore.getCounters(context, appWidgetId)
 
         if (counters.size == 1) {
-            // Single counter view ("Smells like teen spirit" style big card with zero headers/borders)
+            // Single counter view (1x1 compact style)
             views.setViewVisibility(R.id.header_row_1, View.GONE)
             views.setViewVisibility(R.id.counters_summary, View.GONE)
             views.setViewVisibility(R.id.counters_list, View.GONE)
